@@ -1,0 +1,173 @@
+import { Buffer } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:http'
+import { Readable } from 'node:stream'
+import { URL } from 'node:url'
+import { createClient } from '@supabase/supabase-js'
+import sharp from 'sharp'
+
+const bucket = 'verification-documents'
+const { Request, Response } = globalThis
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const formats = new Map([['image/jpeg', 'jpeg'], ['image/png', 'png']])
+const actions = new Set(['list', 'assign', 'sign', 'decide', 'resubmit', 'delete', 'audit'])
+class RequestError extends Error {
+  constructor(status) {
+    super('verification request rejected')
+    this.status = status
+  }
+}
+
+async function readBody(request, limit) {
+  if (!request.body || Number(request.headers.get('content-length')) > limit) throw new RequestError(413)
+  const reader = request.body.getReader()
+  const chunks = []
+  let length = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      length += value.byteLength
+      if (length > limit) {
+        await reader.cancel()
+        throw new RequestError(413)
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks, length)
+}
+
+async function validatedImage(request, maxBytes) {
+  const mime = request.headers.get('content-type')
+  const format = formats.get(mime)
+  if (!format) throw new RequestError(415)
+  const input = await readBody(request, maxBytes)
+  let bytes
+  try {
+    const image = sharp(input, { failOn: 'warning', limitInputPixels: 16_000_000 })
+    const metadata = await image.metadata()
+    if (metadata.format !== format || (metadata.pages ?? 1) !== 1) throw new RequestError(415)
+    // Full decode and re-encode strips EXIF, embedded profiles and trailing payloads.
+    bytes = await image.autoOrient().toFormat(format).toBuffer()
+  } catch {
+    throw new RequestError(415)
+  }
+  if (bytes.byteLength > maxBytes) throw new RequestError(413)
+  return { bytes, mime }
+}
+
+export function createVerificationHandler({
+  url, publishableKey, serviceKey, maxBytes = 10 * 1024 * 1024, signedSeconds = 60,
+  allowedMimeTypes = [...formats.keys()],
+}) {
+  if (new URL(url).origin !== 'http://127.0.0.1:54321' || !publishableKey?.startsWith('sb_publishable_') || !serviceKey ||
+      !Number.isInteger(signedSeconds) || signedSeconds < 1 || signedSeconds > 60 ||
+      !Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 10 * 1024 * 1024 ||
+      allowedMimeTypes.length === 0 || allowedMimeTypes.some(type => !formats.has(type))) {
+    throw new Error('Invalid local verification server configuration')
+  }
+  const options = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }
+  const auth = createClient(url, publishableKey, options)
+  const server = createClient(url, serviceKey, options)
+  const storage = server.storage.from(bucket)
+  const result = (data, status = 200) => Response.json(data, { status, headers: {
+    'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+  } })
+
+  return async request => {
+    const key = randomUUID()
+    try {
+      if (request.method !== 'POST') throw new RequestError(405)
+      const route = new URL(request.url)
+      const action = route.pathname.slice(1)
+      if (action !== 'submit' && !actions.has(action)) throw new RequestError(404)
+      const bearer = request.headers.get('authorization')?.match(/^Bearer ([^ ]+)$/i)
+      if (!bearer) throw new RequestError(401)
+      const { data: { user }, error } = await auth.auth.getUser(bearer[1])
+      if (error || !user) throw new RequestError(401)
+      const requestId = route.searchParams.get('request')
+      const documentId = route.searchParams.get('document')
+      if ([requestId, documentId].some(id => id !== null && !uuid.test(id))) throw new RequestError(400)
+      const call = async (operation, data = {}, rid = requestId, did = documentId) => {
+        const reply = await server.rpc('verification_action', {
+          p_actor: user.id, p_action: operation, p_request: rid, p_document: did, p_data: data, p_key: key,
+        })
+        if (reply.error) throw new RequestError(503)
+        return reply.data
+      }
+      const requireData = data => {
+        if (data === null) throw new RequestError(403)
+        return data
+      }
+      if (action === 'submit') {
+        const kind = route.searchParams.get('kind')
+        const type = route.searchParams.get('type')
+        if (!['government_id', 'passport', 'driver_license', 'other'].includes(kind) ||
+            (!requestId && !['age', 'identity'].includes(type))) throw new RequestError(400)
+        requireData(await call('check_upload'))
+        if (!allowedMimeTypes.includes(request.headers.get('content-type'))) throw new RequestError(415)
+        const { bytes, mime } = await validatedImage(request, maxBytes)
+        const reserved = requireData(await call('reserve', { kind, type, mime, size: bytes.byteLength }))
+        try {
+          const uploaded = await storage.upload(reserved.path, bytes, { contentType: mime, upsert: false, cacheControl: '0' })
+          if (uploaded.error) throw new RequestError(503)
+          return result(requireData(await call('finalize', { kind }, reserved.request, reserved.document)), 201)
+        } catch (failure) {
+          // Mark before deleting. A lost finalization response must never delete a ready document.
+          try {
+            if (await call('cancel', {}, reserved.request, reserved.document)) {
+              if (!(await storage.remove([reserved.path])).error) {
+                await call('cancel_done', {}, reserved.request, reserved.document)
+              }
+            }
+          } catch {
+            // A persisted reservation permits reconciliation after a network or process failure.
+          }
+          throw failure
+        }
+      }
+      let data
+      try { data = JSON.parse(await readBody(request, 4096)) } catch (failure) {
+        if (failure instanceof RequestError) throw failure
+        throw new RequestError(400)
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data) ||
+          (action === 'assign' && !uuid.test(data.admin ?? ''))) throw new RequestError(400)
+      if (action === 'sign') {
+        const { path } = requireData(await call('authorize_sign', data))
+        const signed = await storage.createSignedUrl(path, signedSeconds)
+        requireData(await call('sign_result', { reason: data.reason, outcome: signed.error ? 'failed' : 'success' }))
+        return result({ url: signed.data.signedUrl, expiresIn: signedSeconds })
+      }
+      if (action === 'delete') {
+        const { path } = requireData(await call('delete', data))
+        await storage.remove([path])
+        requireData(await call('delete_result', data))
+        return result({})
+      }
+      return result(requireData(await call(action, data)))
+    } catch (error) {
+      return result({ error: 'verification request rejected', requestId: key }, error instanceof RequestError ? error.status : 503)
+    }
+  }
+}
+
+export function createVerificationServer(config) {
+  const handle = createVerificationHandler(config)
+  return createServer(async (incoming, outgoing) => {
+    try {
+      const request = new Request(new URL(incoming.url, 'http://127.0.0.1'), {
+        method: incoming.method, headers: incoming.headers,
+        ...(incoming.method === 'POST' ? { body: Readable.toWeb(incoming), duplex: 'half' } : {}),
+      })
+      const response = await handle(request)
+      outgoing.writeHead(response.status, Object.fromEntries(response.headers))
+      outgoing.end(Buffer.from(await response.arrayBuffer()))
+    } catch {
+      outgoing.writeHead(400, { 'Cache-Control': 'no-store' }).end()
+    }
+  })
+}

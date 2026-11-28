@@ -29,9 +29,11 @@ jobs:
           set -euo pipefail
           if [ "$MIGRATION_PATH" = forward ]; then
             mkdir "$RUNNER_TEMP/sereness-phase2c"
+            mkdir "$RUNNER_TEMP/sereness-phase2d"
             mv supabase/migrations/20261128020*.sql "$RUNNER_TEMP/sereness-phase2c/"
+            mv supabase/migrations/20261129030*.sql "$RUNNER_TEMP/sereness-phase2d/"
           fi
-          supabase start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+          supabase start -x realtime,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       - name: Provision fictional accounts and verify SQL and API policies
         env:
           MIGRATION_PATH: ${{ matrix.migration-path }}
@@ -49,6 +51,12 @@ jobs:
           fi
           supabase migration list --local
           node supabase/tests/matching-integration.mjs
+          if [ "$MIGRATION_PATH" = forward ]; then
+            mv "$RUNNER_TEMP/sereness-phase2d/"*.sql supabase/migrations/
+            supabase migration up --local
+          fi
+          supabase migration list --local
+          node supabase/tests/verification-integration.mjs
       - name: Verify connected browser and public-only bundle
         if: matrix.migration-path == 'clean'
         run: |

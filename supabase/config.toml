@@ -13,6 +13,10 @@ major_version = 17
 [db.seed]
 enabled = false
 
+[storage]
+enabled = true
+file_size_limit = "10MiB"
+
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:5174"

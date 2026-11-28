@@ -1,5 +1,13 @@
 # Sereness Match
 
+## ローカル審査書類API
+
+Node側の createVerificationServer を利用し、Supabase CLIが返すループバックURL、公開キー、サービスキーをサーバー環境から渡します。Viteや端末にサービスキーを渡さないでください。動作例は supabase/tests/verification-integration.mjs を参照してください。
+
+書類提出は POST /submit へ認証済みBearerトークン、書類種別と審査種別、画像本体を渡します。管理者は list / assign / sign / decide / resubmit / delete / audit をPOSTで使用します。操作理由は固定コードです。署名URLは短時間のBearer URLとして扱い、転記や永続保存を避けてください。
+
+削除失敗は delete_pending と監査結果で識別し、担当権限で再試行できます。運用時は期限を決めた上で delete_after を設定し、DBとStorageの突合で古い uploading、オブジェクトのない ready、対応行のないファイルを検出します。復旧確認後にStorage APIで除去します。
+
 恋活・婚活を支援するアプリです。Phase 1は、既存のWebデモを保全したうえで開発とテストを再現できる状態にします。
 
 ## 起動
