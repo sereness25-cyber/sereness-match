@@ -111,12 +111,16 @@ begin
          and p_data->>'mime'=any(b.allowed_mime_types)
          and (p_data->>'size')::integer between 1 and b.file_size_limit) then return null; end if;
     if req.id is null then
-      if exists(select 1 from public.verification_requests where user_id=p_actor
+      select * into req from public.verification_requests where user_id=p_actor
+        and verification_type=p_data->>'type' and status='pending' and submitted_at is null for update;
+      if req.id is null and exists(select 1 from public.verification_requests where user_id=p_actor
         and verification_type=p_data->>'type' and status in ('pending','under_review','resubmit_required')) then
         return null;
       end if;
-      insert into public.verification_requests(user_id,verification_type,document_type)
-        values(p_actor,p_data->>'type',p_data->>'kind') returning * into req;
+      if req.id is null then
+        insert into public.verification_requests(user_id,verification_type,document_type)
+          values(p_actor,p_data->>'type',p_data->>'kind') returning * into req;
+      end if;
     elsif req.status not in ('pending','resubmit_required') or
       (req.status='pending' and req.submitted_at is not null) then return null;
     end if;
@@ -179,7 +183,8 @@ begin
     reason:='invalid_reason';
   end if;
   if not active or reviewer is null or req.id is null or reason='invalid_reason'
-    or (p_action in ('authorize_sign','decide','resubmit') and req.assigned_admin_id is distinct from reviewer)
+    or (p_action in ('authorize_sign','sign_result','decide','resubmit') and
+      (req.assigned_admin_id is distinct from reviewer or req.user_id=p_actor))
     or (p_action='decide' and p_data->>'status'='approved' and
       not exists(select 1 from public.accounts where id=req.user_id and status='active'))
     or (p_action in ('authorize_sign','delete','delete_result','sign_result') and doc.id is null) then
@@ -201,7 +206,11 @@ begin
     return null;
   elsif p_action='assign' and req.status in ('pending','under_review') and req.submitted_at is not null then
     select auth_user_id into assignee from public.admins where id=(p_data->>'admin')::uuid and is_active;
-    if assignee is null or member_private.verification_admin(assignee,'verification.document.read') is null then return null; end if;
+    if assignee is null or assignee=req.user_id or member_private.verification_admin(assignee,'verification.document.read') is null then
+      insert into public.audit_logs(admin_id,verification_request_id,action,reason,outcome,request_key)
+        values(reviewer,req.id,'verification_assign',reason,'denied',p_key);
+      return null;
+    end if;
     update public.verification_requests set assigned_admin_id=(p_data->>'admin')::uuid,status='under_review' where id=req.id;
   elsif p_action in ('decide','resubmit') and req.status='under_review' then
     next_status:=case when p_action='resubmit' then 'resubmit_required' else p_data->>'status' end;

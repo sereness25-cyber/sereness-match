@@ -82,9 +82,12 @@ try {
   await expect(upload(owner, '', png, 'image/jpeg'), 415, 'MIME spoof')
   await expect(upload(owner, '', jpeg.subarray(0, 40)), 415, 'corrupt image')
   await expect(upload(owner, '', Buffer.alloc(65537)), 413, 'test size cap')
+  const pending = sql("insert into public.verification_requests(user_id,verification_type) values(" +
+    quote(owner.id) + ",'age') returning id").split('\n')[0]
   const submissions = await Promise.all([upload(owner), upload(owner)])
   assert.deepEqual(submissions.map(item => item.status).sort(), [201, 403], 'single concurrent submission')
   let age = submissions.find(item => item.status === 201).data
+  assert.equal(age.request, pending, 'retry resumes an unsubmitted request')
   await expect(upload(other, '&request=' + age.request), 403, 'other request upload')
   await expect(upload(owner, '&request=' + age.request), 403, 'cannot overwrite')
   assert.equal(sql('select (age_verified_at is null)::text from public.accounts where id=' + quote(owner.id)), 'true')
