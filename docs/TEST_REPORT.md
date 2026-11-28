@@ -1,5 +1,9 @@
 # Phase 0 テスト報告
 
+## Phase 2-D
+
+GitHub Actions「Phase 2 local Supabase」の clean / forward で、合成JPEG・PNG、SQL権限、認証済みHTTP、Storage署名と失効、並行提出・承認、再提出と削除、既存Phase 2-A〜2-Cを検証する。「Build and test」でフロントエンド回帰を検証する。
+
 ## Phase 2-C
 
 ローカルのPostgreSQL互換エンジンでマイグレーションとSQLアサーションを確認。実際のSupabase Auth・PostgREST・並行操作の結果はGitHub Actionsの「Phase 2 local Supabase」の clean / forward を参照。Web・管理者・Pagesビルド、デモ操作・オフライン再読み込みは回帰ワークフローを参照。
