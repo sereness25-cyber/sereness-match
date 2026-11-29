@@ -74,3 +74,7 @@ PR #6に統合基本仕様の整理版と [Phase 2最初の検証計画](PHASE2_
 ## Phase 3-D
 
 基点はPR #14統合 a4350dd440226c40144b355c7b804897e5be37cd。ブランチ codex/phase-3-d-line-auth。LINE WebのHS256非互換により認証実装は保留。 [LINE設定案](LINE_AUTH_SETUP.md) · [SMS設計](SMS_AUTH_PLAN.md)。PR #10・#11は未変更。Google・Apple実接続、自動リンク、外部設定は引き続き待機。
+
+## Phase 3-E
+
+基点はPR #15統合 1c2d4f8c9a87799ee778a347e5cc09c9a7fae483。ブランチ codex/phase-3-e-sms-auth。 [SMS設定](SMS_AUTH_SETUP.md) · [費用](SMS_PROVIDER_COMPARISON.md) · [3-F計画](PHASE3_F_PLAN.md)。PR #10・#11は未変更。LINE互換性、Google・Apple実接続と標準連携は未完了。

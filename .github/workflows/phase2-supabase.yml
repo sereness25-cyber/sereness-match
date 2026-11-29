@@ -22,6 +22,16 @@ jobs:
         with:
           version: 3.4.0
       - run: npm ci
+      - name: Enable test-only OTP without an SMS sender
+        if: matrix.migration-path == 'clean'
+        run: |
+          set -euo pipefail
+          umask 077
+          code="$(node -e "process.stdout.write(String(require('node:crypto').randomInt(100000,1000000)))")"
+          printf '::add-mask::%s\n' "$code"
+          printf 'SMS_TEST_NUMBER=+819012345678\nSMS_TEST_OTHER=+819012345679\nSMS_TEST_CODE=%s\n' "$code" > "$RUNNER_TEMP/sereness-sms-test.env"
+          sed -i '/^\[auth\.sms\]/,/^\[/s/^enable_signup = false$/enable_signup = true/' supabase/config.toml
+          printf '\n[auth.sms.test_otp]\n819012345678 = "%s"\n819012345679 = "%s"\n' "$code" "$code" >> supabase/config.toml
       - name: Hold the onboarding migration for forward testing
         if: matrix.migration-path == 'forward'
         run: mv supabase/migrations/20261129050000_email_onboarding.sql "$RUNNER_TEMP/"
@@ -66,6 +76,7 @@ jobs:
           set -euo pipefail
           status="$(supabase status -o json)"
           export VITE_APP_MODE=online
+          export VITE_SMS_TEST_ENABLED=true
           export VITE_GOOGLE_AUTH_ENABLED=true
           export VITE_APPLE_AUTH_ENABLED=true
           export VITE_SUPABASE_URL="$(jq -er '.API_URL' <<< "$status")"
@@ -74,6 +85,9 @@ jobs:
           export LOCAL_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY // .SECRET_KEY' <<< "$status")"
           export LOCAL_NEW_SECRET_KEY="$(jq -r '.SECRET_KEY // empty' <<< "$status")"
           export LOCAL_DB_URL="$(jq -er '.DB_URL' <<< "$status")"
+          set -a
+          source "$RUNNER_TEMP/sereness-sms-test.env"
+          set +a
           node supabase/tests/browser-connection.mjs
           if VITE_SUPABASE_PUBLISHABLE_KEY=sb_secret_invalid_fixture npm run build:online-preview >/tmp/sereness-key-guard.log 2>&1; then
             echo 'The browser build accepted a secret key'

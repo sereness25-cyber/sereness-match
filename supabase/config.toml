@@ -40,6 +40,13 @@ content_path = "./supabase/templates/confirmation.html"
 subject = "Sereness Match パスワード再設定"
 content_path = "./supabase/templates/recovery.html"
 
+[auth.sms]
+enable_signup = false
+enable_confirmations = true
+max_frequency = "60s"
+otp_expiry = 300
+otp_length = 6
+
 [auth.external.google]
 enabled = false
 client_id = "env(SERENESS_GOOGLE_CLIENT_ID)"

@@ -115,3 +115,7 @@ Apple OAuthのWeb実装と開発設定手順を追加。Apple・Googleの実接�
 ## Phase 3-D
 
 現行GoTrueのカスタムOIDCはLINE WebのHS256を検証できない。LINEは利用準備中。既存のメール・Google・Apple認証と共通DBを維持。
+
+## Phase 3-E
+
+Supabase AuthのSMS画面を開発用フラグで利用可。固定テストのみ。現在のメール要件は維持。電話のみの方式Aは使い捨てDBで検証。

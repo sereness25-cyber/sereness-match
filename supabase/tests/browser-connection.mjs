@@ -5,6 +5,7 @@ import { chromium } from 'playwright-core'
 import { createClient } from '@supabase/supabase-js'
 import { exerciseEmailAuth } from './email-auth-browser.mjs'
 import { exerciseOAuth } from './oauth-browser.mjs'
+import { exerciseSmsAuth } from './sms-auth-browser.mjs'
 
 const build=new URL('../../dist-local-supabase/',import.meta.url)
 const types={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'}
@@ -67,6 +68,7 @@ try {
   await exerciseEmailAuth(browser,'http://127.0.0.1:'+server.address().port)
   await exerciseOAuth(browser,'http://127.0.0.1:'+server.address().port,'google')
   await exerciseOAuth(browser,'http://127.0.0.1:'+server.address().port,'apple')
+  if (process.env.SMS_TEST_NUMBER) await exerciseSmsAuth(browser,'http://127.0.0.1:'+server.address().port)
 } finally {
   await browser?.close()
   server.close()

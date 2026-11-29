@@ -34,3 +34,7 @@ AppleのWeb実装を追加。外部設定・実接続の前提は [Apple設定�
 ## Phase 3-Dの判定と3-Eの前提
 
 現行のSupabase AuthとLINE Webの署名検証は互換性を確認できない。公式の検証を保つ方式を選定するまでは準備中。 [LINE接続調査](LINE_AUTH_SETUP.md)。3-Eは承認後、実送信なしの固定OTPと共通UUIDの設計から始める。 [SMS計画](SMS_AUTH_PLAN.md)
+
+## Phase 3-Eと3-F
+
+固定OTPと方式Aを開発環境のみで検証。[設定・方針案](SMS_AUTH_SETUP.md) · [3-F認証方法管理計画](PHASE3_F_PLAN.md)。

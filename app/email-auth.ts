@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import './auth.css'
+import { maskPhone, normalizeJapaneseMobile, smsError } from './sms-auth'
 import googleLogo from './google-g.png'
 import appleButton from './apple-signin.png'
 import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallback, type OAuthProvider } from './oauth-auth'
@@ -7,11 +8,13 @@ import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallbac
 const termsVersion = 'local-v1'
 const recoveryKey = 'sereness-auth-recovery'
 const storeKey = 'sereness-email-auth'
-type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn'
+type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn' |
+  'sms' | 'otp' | 'phonePending'
 const labels: Record<Screen,string> = {
   login:'ログイン', register:'無料会員登録', forgot:'パスワードを忘れた方', resend:'確認メールを再送',
   recover:'パスワード再設定', onboarding:'初回プロフィール登録', home:'ホーム',
   suspended:'利用停止中', withdrawn:'退会済みのアカウント',
+  sms:'電話番号で続ける', otp:'SMS認証コード', phonePending:'電話番号を確認しました',
 }
 const password = (label: string, name = 'password', fresh = false) =>
   '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
@@ -39,7 +42,7 @@ const forms: Partial<Record<Screen,string>> = {
 }
 const submit: Partial<Record<Screen,string>> = {register:'確認メールを送る',forgot:'再設定メールを送る',
   resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する'}
-const providers = ['LINEで続ける','電話番号で続ける']
+const providers = ['LINEで続ける']
 const providerName = {google:'Google',apple:'Apple'}
 const notices = '<footer><details><summary>利用規約</summary>開発環境では架空の情報のみ使用してください。</details>'+
   '<details><summary>プライバシーポリシー</summary>生年月日は非公開です。開発設定のため実在する方の情報は入力しないでください。</details>'+
@@ -47,7 +50,7 @@ const notices = '<footer><details><summary>利用規約</summary>開発環境で
 
 export async function mountEmailAuth(
   endpoint: URL, publishableKey: string, main: HTMLElement,
-  optIn: Record<OAuthProvider,boolean>, oauth?: OAuthCallback,
+  optIn: Record<OAuthProvider,boolean>, oauth?: OAuthCallback, smsTestEnabled = false,
 ) {
   const callback = new URL(location.pathname,location.origin).toString()
   const client = createClient(endpoint.origin,publishableKey,{
@@ -72,9 +75,26 @@ export async function mountEmailAuth(
   let screen: Screen = 'login'
   let pending = false
   let signingOut = false
+  let smsPhone: string | undefined
+  let smsSignup = false
+  let nextSmsAt = 0
+  let countdown: ReturnType<typeof setInterval> | undefined
+  function updateCountdown() {
+    const button = section.querySelector<HTMLButtonElement>('[data-action="sms-resend"]')
+    if (!button) return
+    const left = Math.max(0,Math.ceil((nextSmsAt-Date.now())/1000))
+    button.disabled = left>0 || pending
+    button.textContent = left ? '再送まで '+left+' 秒' : '認証コードを再送'
+  }
   function render(next: Screen, message = '', unverified = false) {
+    clearInterval(countdown)
     screen = next
-    const form = forms[next]
+    const form = next==='sms'
+      ? '<label>電話番号（日本 +81）<input required type="tel" inputmode="tel" name="phone" autocomplete="tel" maxlength="32"></label>'+
+        '<label class="auth-check"><input type="checkbox" name="smsSignup">SMSで新規登録する</label>'
+      : next==='otp'
+        ? '<p>送信先 '+maskPhone(smsPhone ?? '')+'</p><label>6桁の認証コード<input required type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" name="otp"></label>'
+        : forms[next]
     const routes = next==='login'
       ? '<nav>'+nav('forgot')+nav('resend')+nav('register')+'</nav><div class="auth-providers">'+
         (available('google')
@@ -83,15 +103,23 @@ export async function mountEmailAuth(
         (available('apple')
           ? '<button type="button" class="apple-signin" data-provider="apple" aria-label="Appleで続ける"><img alt="" src="'+appleButton+'"></button>'
           : '<button type="button" disabled>Appleで続ける（利用準備中）</button>')+
+        (smsTestEnabled ? nav('sms') : '<button type="button" disabled>電話番号で続ける（利用準備中）</button>')+
         providers.map(name=>'<button type="button" disabled>'+name+'（利用準備中）</button>').join('')+'</div>'
-      : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
+      : next==='otp' ? '<nav><button type="button" class="auth-secondary" data-action="sms-resend">認証コードを再送</button>'+
+        '<button type="button" class="auth-secondary" data-screen="sms">電話番号を変更</button>'+nav('login')+'</nav>'
+      : ['register','forgot','resend','sms'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
     section.innerHTML = '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
       '<p class="auth-feedback" aria-live="polite"></p>'+
-      (form ? '<form>'+form+'<button type="submit">'+(submit[next] ?? labels[next])+'</button></form>' : '')+
+      (form ? '<form>'+form+'<button type="submit">'+(next==='sms'?'認証コードを送信':next==='otp'?'認証する':submit[next] ?? labels[next])+'</button></form>' : '')+
       (next==='home' ? '<p>'+(unverified ? '年齢確認が完了するまで、交流機能は利用できません。' : 'ログイン済みです。')+'</p>' : '')+
-      (['home','onboarding','recover','suspended','withdrawn'].includes(next)
+      (next==='phonePending' ? '<p>電話番号の所有確認が完了しました。電話番号のみでの会員登録は承認待ちです。</p>' : '')+
+      (['home','onboarding','recover','suspended','withdrawn','phonePending'].includes(next)
         ? '<button type="button" class="auth-secondary" data-action="logout">ログアウト</button>' : '')+routes+notices
     feedback(message)
+    if (next==='otp') {
+      updateCountdown()
+      countdown = setInterval(updateCountdown,1000)
+    }
   }
   function feedback(text: string) {
     const el = section.querySelector('.auth-feedback')
@@ -104,6 +132,7 @@ export async function mountEmailAuth(
     if (error) { render('login','アカウント状態を確認できませんでした。'); return }
     if (data==='home' || data==='home_unverified') render('home',message,data==='home_unverified')
     else if (data==='onboarding' || data==='suspended' || data==='withdrawn') render(data,message)
+    else if (data==='unconfirmed' && session.user.phone_confirmed_at && !session.user.email) render('phonePending')
     else render('login','メールアドレスの確認を完了してください。')
   }
   async function logout(global = false) {
@@ -113,6 +142,7 @@ export async function mountEmailAuth(
       const {error} = await client.auth.signOut({scope:global?'global':'local'})
       if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
       sessionStorage.removeItem(recoveryKey)
+      smsPhone = undefined
       clearOAuthAttempt()
       return true
     } finally {
@@ -123,7 +153,18 @@ export async function mountEmailAuth(
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button')
     if (!button || pending) return
     const next = button.dataset.screen as Screen|undefined
-    if (next) render(next)
+    if (next) {
+      if (screen==='otp') smsPhone=undefined
+      render(next)
+    }
+    if (button.dataset.action==='sms-resend' && smsPhone && Date.now()>=nextSmsAt) {
+      pending=true
+      updateCountdown()
+      void sendSms(smsPhone,smsSignup).catch(()=>feedback(smsError())).finally(()=>{
+        pending=false
+        updateCountdown()
+      })
+    }
     if (button.dataset.action==='show') {
       const input = section.querySelector<HTMLInputElement>('input[name="password"]')
       if (input) {
@@ -155,8 +196,22 @@ export async function mountEmailAuth(
     void perform(new FormData(form)).catch(()=>feedback('通信できませんでした。もう一度お試しください。')).finally(()=>{
       pending=false
       form.querySelector('button[type="submit"]')?.removeAttribute('disabled')
+      updateCountdown()
     })
   })
+  async function sendSms(phone: string, signup: boolean) {
+    if (!smsTestEnabled) return
+    const {error}=await client.auth.signInWithOtp({phone,options:{shouldCreateUser:signup,channel:'sms'}})
+    if (error && !['user_not_found','signup_disabled','otp_disabled'].includes(error.code ?? '')) {
+      if (error.code==='over_sms_send_rate_limit') nextSmsAt=Date.now()+60_000
+      feedback(smsError(error.code))
+      return
+    }
+    smsPhone=phone
+    smsSignup=signup
+    nextSmsAt=Date.now()+60_000
+    render('otp','送信可能な場合は認証コードが届きます。')
+  }
   async function perform(form: FormData) {
     const value = (name: string) => String(form.get(name) ?? '')
     const address=value('email').trim()
@@ -164,7 +219,17 @@ export async function mountEmailAuth(
     if ((screen==='register'||screen==='recover') && pw!==value('confirm')) {
       feedback('パスワードが一致しません。'); return
     }
-    if (screen==='login') {
+    if (screen==='sms') {
+      const phone=normalizeJapaneseMobile(value('phone'))
+      if (!phone) feedback('日本の携帯電話番号を入力してください。固定電話・国外の番号は対象外です。')
+      else await sendSms(phone,form.has('smsSignup'))
+    } else if (screen==='otp' && smsPhone) {
+      const token=value('otp')
+      if (!/^[0-9]{6}$/.test(token)) {feedback('6桁の認証コードを入力してください。');return}
+      const {error}=await client.auth.verifyOtp({phone:smsPhone,token,type:'sms'})
+      if (error) feedback(smsError(error.code))
+      else {smsPhone=undefined;await route()}
+    } else if (screen==='login') {
       const {error}=await client.auth.signInWithPassword({email:address,password:pw})
       if (error) feedback('ログインできませんでした。入力内容とメール確認状況をご確認ください。')
       else await route()
@@ -228,7 +293,7 @@ export async function mountEmailAuth(
     void route(providerName[provider]+'ログインをキャンセルしました。')
   })
   client.auth.onAuthStateChange(event=>{
-    if (event==='SIGNED_OUT' && !signingOut && ['onboarding','home','recover','suspended','withdrawn'].includes(screen)) {
+    if (event==='SIGNED_OUT' && !signingOut && ['onboarding','home','recover','suspended','withdrawn','phonePending'].includes(screen)) {
       sessionStorage.removeItem(recoveryKey)
       render('login')
     }

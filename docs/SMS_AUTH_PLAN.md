@@ -20,3 +20,7 @@
 契約前に対象の日本キャリア、送信者IDの登録、到達率、再送を含む費用を確認する。実送信テストは別途承認後の非本番で行う。SMSの所有確認を年齢確認・本人確認に流用しない。
 
 [Supabase電話認証と模擬テスト](https://supabase.com/docs/guides/auth/phone-login) · [Twilio日本向けSMS料金](https://www.twilio.com/en-us/sms/pricing/jp) · [Twilio Verify料金](https://www.twilio.com/ja-jp/verify/pricing) · [Vonage SMS料金](https://www.vonage.com/communications-apis/sms/pricing/) · [Vonage Verify料金](https://www.vonage.com/communications-apis/verify/pricing/)
+
+## Phase 3-Eの検証範囲
+
+既存Auth UUID、固定テストOTP、画面・標準Auth制限の検証を実施。メール必須条件は保全し、方式Aを検証用SQLに分離。契約・費用・送信強制停止・本番条件は [設定手順](SMS_AUTH_SETUP.md) · [事業者比較](SMS_PROVIDER_COMPARISON.md)。
