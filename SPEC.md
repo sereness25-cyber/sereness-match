@@ -60,3 +60,7 @@ Phase 1の開発基盤の確認後、Phase 2で非本番Supabaseへの接続、�
 本書の前身として確認した [旧SPEC.mdの全文](https://github.com/sereness25-cyber/sereness-match/blob/913ae312cf350770831cc13e2310e561cf8e8b60/SPEC.md) は見出しが「全機能詳細仕様書」であり、本文を一字も変えずに `FEATURES.md` へ配置した。旧FEATURES.mdは [DATABASE.md](DATABASE.md) と同一内容で、データベース設計書として保持する。元の統合基本仕様書の独立した原稿が見つかった場合は、この整理版と差分を確認してから反映する。
 
 食い違い・未確定事項は運営者へ報告し、元の各仕様の該当箇所と [決定記録](docs/DECISIONS.md) を参照する。
+
+## 飲みとも
+
+通常の恋活・婚活とは独立した、年齢確認済み20歳以上の会員向け飲み友達募集を追加仕様とする。全会員無料で、通常のいいねとマッチングに影響しない。詳細は [DRINK_MATCH.md](DRINK_MATCH.md) を参照。
