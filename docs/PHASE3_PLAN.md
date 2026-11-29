@@ -20,3 +20,5 @@
 | 3-G 総合 | ローカルと別の開発用環境で成功・失敗・キャンセル・本人以外の拒否、年齢、既存RLSとStorage、ビルド、デモ、秘密検査。実接続未確認の手段は準備中表示を続ける。 |
 
 通常の登録資格は18歳以上かつ高校生除外。審査済み20歳以上の飲みともは別機能で、自己申告とログイン成功を正式な年齢確認に使わない。
+
+SMSの費用比較では、Twilioの日本向けProgrammable Messagingは送信1セグメントあたり長番号・英数字送信者IDで米ドル0.089、ショートコードで米ドル0.08と掲載されている。Verifyを選ぶ場合の成功課金、通信事業者料金や番号料金は別途確認する。VonageもSupabaseの電話認証対応候補で、日本宛の単価はルートと契約の見積もりで確認する。 [Twilio日本向けSMS](https://www.twilio.com/en-us/sms/pricing/jp) · [Twilio Verify](https://www.twilio.com/ja-jp/verify/pricing) · [Vonage SMS](https://www.vonage.com/communications-apis/sms/pricing/)

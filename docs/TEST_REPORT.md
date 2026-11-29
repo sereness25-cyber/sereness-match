@@ -1,9 +1,5 @@
 # Phase 0 テスト報告
 
-## Phase 3-A
-
-GitHub ActionsのPhase 2 local Supabase（clean）でChromeとローカルメール受信機を使い、登録・再送・リンク・プロフィール・復元・停止・再設定・ログアウトを確認する。SQL権限、他会員データ拒否、年齢・管理者権限の自己付与拒否は同じ統合テストに含む。Build and test でデモ、Pages、型検査を実行する。
-
 ## Phase 2-D
 
 GitHub Actions「Phase 2 local Supabase」の clean / forward で、合成JPEG・PNG、SQL権限、認証済みHTTP、Storage署名と失効、並行提出・承認、再提出と削除、既存Phase 2-A〜2-Cを検証する。「Build and test」でフロントエンド回帰を検証する。
@@ -58,3 +54,7 @@ GitHub Actions「Phase 2 local Supabase」の clean / forward で、合成JPEG�
 ## PR #7最終確認
 
 AUTH.mdの原本は最新mainと同じblob。最終コミットのSQL・API・Chrome統合テストと旧デモ回帰は [PR #7のChecks](https://github.com/sereness25-cyber/sereness-match/pull/7/checks) に記録する。公開HTMLは現行と一致。`supabase/` をJekyllの配信対象から除外した。本番認証サービスやPhase 2-Cの実装は検証範囲に含めない。
+
+## Phase 3-A
+
+GitHub ActionsのPhase 2 local Supabase（clean）でChromeとローカルメール受信機を使い、登録・再送・リンク・プロフィール・復元・停止・再設定・ログアウトを確認する。SQL権限、他会員データ拒否、年齢・管理者権限の自己付与拒否は同じ統合テストに含む。Build and test でデモ、Pages、型検査を実行する。

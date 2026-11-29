@@ -22,6 +22,9 @@ jobs:
         with:
           version: 3.4.0
       - run: npm ci
+      - name: Hold the onboarding migration for forward testing
+        if: matrix.migration-path == 'forward'
+        run: mv supabase/migrations/20261129050000_email_onboarding.sql "$RUNNER_TEMP/"
       - name: Start isolated local Supabase and apply migrations
         env:
           MIGRATION_PATH: ${{ matrix.migration-path }}
@@ -57,6 +60,12 @@ jobs:
           fi
           supabase migration list --local
           node supabase/tests/verification-integration.mjs
+      - name: Apply onboarding after all Phase 2 migrations
+        if: matrix.migration-path == 'forward'
+        run: |
+          mv "$RUNNER_TEMP/20261129050000_email_onboarding.sql" supabase/migrations/
+          supabase migration up --local
+          supabase migration list --local
       - name: Verify connected browser and public-only bundle
         if: matrix.migration-path == 'clean'
         run: |
