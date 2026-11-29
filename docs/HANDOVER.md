@@ -66,3 +66,7 @@ PR #6に統合基本仕様の整理版と [Phase 2最初の検証計画](PHASE2_
 ## Phase 3-B
 
 基点はPR #12統合 257ac07565972395be361dc25ea45712948be06a。開発ブランチ codex/phase-3-b-google-auth。Google認証はアプリの公開フラグとSupabase providerの両方で制御する。実接続とリンクの確認は [設定手順](GOOGLE_AUTH_SETUP.md) に従う。PR #10・#11は未変更。
+
+## Phase 3-C
+
+基点はPR #13の統合 d4ebf66dcd4a369bd4f059361a78ae86543ebe5f。ブランチ codex/phase-3-c-apple-auth。既存DBと会員IDを再利用。PR #10・#11は未変更。Apple・Google実接続と連携、AppleのHTTPS許可、リレー送信、鍵更新、退会時失効は継続事項。

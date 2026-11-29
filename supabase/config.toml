@@ -45,3 +45,9 @@ enabled = false
 client_id = "env(SERENESS_GOOGLE_CLIENT_ID)"
 secret = "env(SERENESS_GOOGLE_CLIENT_SECRET)"
 skip_nonce_check = false
+
+[auth.external.apple]
+enabled = false
+client_id = "env(SERENESS_APPLE_SERVICES_ID)"
+secret = "env(SERENESS_APPLE_CLIENT_SECRET)"
+skip_nonce_check = false

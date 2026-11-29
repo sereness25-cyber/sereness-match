@@ -6,3 +6,5 @@
 .auth-card nav,.auth-providers,.auth-card footer{margin-top:1rem}.auth-card footer{font-size:.9rem}.auth-card summary{cursor:pointer}
 .auth-card .google-signin{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:0 12px;background:#fff;color:#1f1f1f;border:1px solid #747775;border-radius:4px;font:500 14px/20px "Google Sans",sans-serif}
 .auth-card .google-signin img{width:18px;height:auto;flex:none}.auth-card .google-signin:disabled{opacity:.6}
+.auth-card .apple-signin{display:grid;place-items:center;width:min(100%,320px);margin-inline:auto;min-height:44px;padding:0;border:0;background:#000;border-radius:6px}
+.auth-card .apple-signin img{display:block;width:100%;height:auto}.auth-card .apple-signin:disabled{opacity:.6}
