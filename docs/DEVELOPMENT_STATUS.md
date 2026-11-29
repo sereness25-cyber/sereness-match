@@ -102,7 +102,7 @@ PR #6上で仕様書を整理し、接続先分離、マイグレーションの
 
 ## Phase 3-A
 
-メール認証・会員作成は使い捨てSupabaseで検証。E-1/E-2のPR #10、飲みともの仕様PR #11は独立。Google、Apple、LINE、SMSは利用準備中。正式な法務文言、公開接続先・HTTPS・SMTPとボット対策は承認後に設定。
+メール認証・会員作成は使い捨てSupabaseで検証。E-1/E-2のPR #10、飲みともの仕様PR #11は独立。当時はGoogle、Apple、LINEが利用準備中。正式な法務文言、公開接続先・HTTPS・SMTPとボット対策は承認後に設定。
 
 ## Phase 3-B
 
@@ -115,3 +115,7 @@ Apple OAuthのWeb実装と開発設定手順を追加。Apple・Googleの実接�
 ## Phase 3-D
 
 現行GoTrueのカスタムOIDCはLINE WebのHS256を検証できない。LINEは利用準備中。既存のメール・Google・Apple認証と共通DBを維持。
+
+## 2026-11-29 認証方針変更
+
+Phase 3-Eは運営方針変更により廃止。PR #16は未統合でクローズ済み。Phase 3-Fは4方式を対象に計画更新し、実装は承認待ち。

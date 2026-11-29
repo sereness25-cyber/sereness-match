@@ -70,3 +70,7 @@ CIはGoogleとAppleのプロバイダ側応答を模擬し、実ローカルSupa
 ## Phase 3-D
 
 GoTrue固定版のソースとLINE公式Discovery・Web署名仕様を照合。CIはカスタムプロバイダの読み取りと、模擬設定にLINEが含まれてもブラウザで認証へ遷移しないこと、既存のメール・Google・AppleおよびSQL/API/Storage・デモを検証する。実LINE認証は互換方式が確定してから実施。
+
+## SMS認証廃止の回帰確認
+
+ローカルSupabaseの設定APIでPhone Auth無効、ブラウザで電話番号ログインボタンの不在とLINE準備中を検証する。メール確認・再設定、Google・Apple模擬認証と既存CIを維持する。外部環境のPhone Auth設定は未確認。

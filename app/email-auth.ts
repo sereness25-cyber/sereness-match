@@ -39,7 +39,6 @@ const forms: Partial<Record<Screen,string>> = {
 }
 const submit: Partial<Record<Screen,string>> = {register:'確認メールを送る',forgot:'再設定メールを送る',
   resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する'}
-const providers = ['LINEで続ける','電話番号で続ける']
 const providerName = {google:'Google',apple:'Apple'}
 const notices = '<footer><details><summary>利用規約</summary>開発環境では架空の情報のみ使用してください。</details>'+
   '<details><summary>プライバシーポリシー</summary>生年月日は非公開です。開発設定のため実在する方の情報は入力しないでください。</details>'+
@@ -83,7 +82,7 @@ export async function mountEmailAuth(
         (available('apple')
           ? '<button type="button" class="apple-signin" data-provider="apple" aria-label="Appleで続ける"><img alt="" src="'+appleButton+'"></button>'
           : '<button type="button" disabled>Appleで続ける（利用準備中）</button>')+
-        providers.map(name=>'<button type="button" disabled>'+name+'（利用準備中）</button>').join('')+'</div>'
+        '<button type="button" disabled>LINEで続ける（利用準備中）</button></div>'
       : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
     section.innerHTML = '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
       '<p class="auth-feedback" aria-live="polite"></p>'+

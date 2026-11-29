@@ -34,6 +34,11 @@ try {
   const apiRequests=[]
   const localOrigin=new URL(process.env.VITE_SUPABASE_URL).origin
   assert.equal(localOrigin,'http://127.0.0.1:54321')
+  const settingsResponse=await fetch(localOrigin+'/auth/v1/settings',{
+    headers:{apikey:process.env.VITE_SUPABASE_PUBLISHABLE_KEY},
+  })
+  assert.ok(settingsResponse.ok)
+  assert.equal((await settingsResponse.json()).external?.phone,false,'Phone Auth must be disabled')
   const localAdmin=createClient(localOrigin,process.env.LOCAL_SERVICE_KEY,{
     auth:{persistSession:false,autoRefreshToken:false},
   })
@@ -51,6 +56,7 @@ try {
   const line = page.getByRole('button',{name:'LINEで続ける（利用準備中）',exact:true})
   await line.waitFor()
   assert.ok(await line.isDisabled())
+  assert.equal(await page.getByRole('button',{name:/電話番号で続ける/}).count(),0)
   await page.route(localOrigin+'/auth/v1/settings', route=>route.fulfill({
     headers:{'access-control-allow-origin':'*'},
     json:{external:{google:true,apple:true,line:true,'custom:line':true}},

@@ -73,4 +73,8 @@ PR #6に統合基本仕様の整理版と [Phase 2最初の検証計画](PHASE2_
 
 ## Phase 3-D
 
-基点はPR #14統合 a4350dd440226c40144b355c7b804897e5be37cd。ブランチ codex/phase-3-d-line-auth。LINE WebのHS256非互換により認証実装は保留。 [LINE設定案](LINE_AUTH_SETUP.md) · [SMS設計](SMS_AUTH_PLAN.md)。PR #10・#11は未変更。Google・Apple実接続、自動リンク、外部設定は引き続き待機。
+基点はPR #14統合 a4350dd440226c40144b355c7b804897e5be37cd。ブランチ codex/phase-3-d-line-auth。LINE WebのHS256非互換により認証実装は保留。 [LINE設定案](LINE_AUTH_SETUP.md)。PR #10・#11は未変更。Google・Apple実接続、自動リンク、外部設定は引き続き待機。
+
+## SMS認証廃止
+
+2026-11-29。PR #16は未統合でクローズ。開発ブランチ codex/phase-3-e-sms-auth は参考用。現行メール確認、年齢・本人確認、既存DBを維持。Google・Appleの実接続は引き継ぎ、LINEは準備中。Phase 3-Fは個別承認待ち。
