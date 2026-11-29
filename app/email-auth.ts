@@ -204,6 +204,18 @@ export async function mountEmailAuth(
   window.addEventListener('hashchange',()=>{
     void consumeLink().catch(()=>render('login','リンクの確認に失敗しました。'))
   })
+  window.addEventListener('pageshow', event=>{
+    if (!event.persisted || !clearGoogleAttempt()) return
+    pending = false
+    void route('Googleログインをキャンセルしました。')
+  })
+  client.auth.onAuthStateChange(event=>{
+    if (event==='SIGNED_OUT') {
+      sessionStorage.removeItem(recoveryKey)
+      clearGoogleAttempt()
+      render('login')
+    }
+  })
   if (await consumeLink()) return
   const returning = clearGoogleAttempt()
   if (oauth) {
@@ -219,11 +231,6 @@ export async function mountEmailAuth(
     }
     return
   }
-  window.addEventListener('pageshow', event=>{
-    if (!event.persisted || !clearGoogleAttempt()) return
-    pending = false
-    void route('Googleログインをキャンセルしました。')
-  })
   const recoveryUser = sessionStorage.getItem(recoveryKey)
   if (recoveryUser && (await client.auth.getSession()).data.session?.user.id===recoveryUser) render('recover')
   else await route(returning ? 'Googleログインをキャンセルしました。' : '')
