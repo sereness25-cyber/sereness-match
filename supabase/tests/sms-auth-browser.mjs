@@ -56,18 +56,38 @@ export async function exerciseSmsAuth(browser, origin) {
     },phone),false,'phone is absent from the SDK session JSON')
     await page.reload()
     await heading('電話番号を確認しました')
-    assert.ok((await check(code)).error,'consumed OTP is rejected')
     const actor=sql('-c',"select id from auth.users where phone in ('"+phone+"','"+phone.slice(1)+"')")
     assert.match(actor,/^[a-f0-9-]{36}$/)
     assert.equal(sql('-c',"select count(*) from public.accounts where id='"+actor+"'"),'0','identity alone does not activate')
+    sql('-f',fileURLToPath(new URL('sms-delivery-fixture.sql',import.meta.url)))
+    execFileSync('bash',[fileURLToPath(new URL('enable-local-sms-fixture.sh',import.meta.url)),'generated'],
+      {stdio:['ignore','pipe','inherit']})
+    assert.ok((await check(code)).error,'consumed code is rejected once the fixed-code bypass is removed')
     const backdate=interval=>sql('-c',"update auth.users set confirmation_sent_at=now()-interval '"+interval+"' where id='"+actor+"'")
+    const generated=()=>sql('-c',"select otp from sms_delivery_fixture.messages where user_id='"+actor+"' order by id desc limit 1")
     backdate('61 seconds')
     assert.ok(!(await request(phone)).error,'resend after server cooldown')
+    const expired=generated()
+    assert.ok(/^\d{6}$/.test(expired),'the local hook received a generated OTP')
     backdate('301 seconds')
-    assert.equal((await check(code)).error?.code,'otp_expired','expired challenge rejected')
+    assert.equal((await check(expired)).error?.code,'otp_expired','expired challenge rejected')
     assert.ok(!(await request(phone)).error)
-    const second=await check(code)
+    const replaced=generated()
+    backdate('61 seconds')
+    assert.ok(!(await request(phone)).error)
+    const fresh=generated()
+    assert.ok(fresh!==replaced,'resend produced a different generated OTP')
+    assert.equal((await check(replaced)).error?.code,'otp_expired','resend invalidates the previous code')
+    const second=await check(fresh)
     assert.ok(!second.error && second.data.user?.id===actor,'same phone uses the existing UUID')
+    assert.equal((await check(fresh)).error?.code,'otp_expired','actual generated OTP is single-use')
+    for (let i=0;i<2;i++) {
+      backdate('61 seconds')
+      assert.ok(!(await request(phone)).error)
+    }
+    backdate('61 seconds')
+    assert.equal((await request(phone)).error?.status,429,'local hook caps direct API sends at five')
+    assert.equal(sql('-c',"select count(*) from sms_delivery_fixture.messages where user_id='"+actor+"'"),'5')
     assert.equal((await backend.rpc('onboarding_status')).data,'unconfirmed')
     const profile={p_nickname:'SMS Fixture',p_birth_date:'1995-07-01',p_gender:'male',p_preferred_gender:'any',
       p_prefecture:'Tokyo',p_purpose:'dating',p_marital_history:'never',p_not_high_school:true,
@@ -104,6 +124,7 @@ export async function exerciseSmsAuth(browser, origin) {
       if (response.error.status===429) break
     }
     assert.ok(attempts.includes(429),'direct API verification has an IP rate limit')
+    sql('-c','drop schema sms_delivery_fixture cascade')
   } finally {
     await context.close()
   }
