@@ -17,12 +17,12 @@ jq -e --arg network "$network" '.[0].NetworkSettings.Networks | has($network)' "
 # The pinned CLI disables phone login without a sender. Explicitly enable only
 # the isolated Auth container. No provider or external delivery hook is allowed.
 jq -e '.[0].Config.Env | all(test("^GOTRUE_SMS_PROVIDER=.+|^GOTRUE_HOOK_SEND_SMS_ENABLED=true$") | not)'   "$temp/inspect" >/dev/null
-jq -r '.[0].Config.Env[] | select(test("^GOTRUE_(EXTERNAL_PHONE_ENABLED|SMS_(TEST_OTP|AUTOCONFIRM|MAX_FREQUENCY|OTP_EXP|OTP_LENGTH)|HOOK_SEND_SMS_(ENABLED|URI))=") | not)' "$temp/inspect" > "$temp/env"
+jq -r '.[0].Config.Env[] | select(test("^GOTRUE_(EXTERNAL_PHONE_ENABLED|RATE_LIMIT_HEADER|SMS_(TEST_OTP|AUTOCONFIRM|MAX_FREQUENCY|OTP_EXP|OTP_LENGTH)|HOOK_SEND_SMS_(ENABLED|URI))=") | not)' "$temp/inspect" > "$temp/env"
 printf '%s\n' GOTRUE_EXTERNAL_PHONE_ENABLED=true GOTRUE_SMS_AUTOCONFIRM=false GOTRUE_SMS_MAX_FREQUENCY=60s GOTRUE_SMS_OTP_EXP=300 GOTRUE_SMS_OTP_LENGTH=6 >> "$temp/env"
 if [[ "$mode" == fixed ]]; then
   printf '%s\n' "GOTRUE_SMS_TEST_OTP=${SMS_TEST_NUMBER#+}:$SMS_TEST_CODE,${SMS_TEST_OTHER#+}:$SMS_TEST_CODE" >> "$temp/env"
 else
-  printf '%s\n' GOTRUE_SMS_TEST_OTP= GOTRUE_HOOK_SEND_SMS_ENABLED=true \
+  printf '%s\n' GOTRUE_SMS_TEST_OTP= GOTRUE_HOOK_SEND_SMS_ENABLED=true GOTRUE_RATE_LIMIT_HEADER=X-Forwarded-For \
     GOTRUE_HOOK_SEND_SMS_URI=pg-functions://postgres/sms_delivery_fixture/capture >> "$temp/env"
 fi
 jq -r '.[0].Config.Labels // {} | to_entries[] | "\(.key)=\(.value)"' "$temp/inspect" > "$temp/labels"
