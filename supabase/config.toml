@@ -39,3 +39,9 @@ content_path = "./supabase/templates/confirmation.html"
 [auth.email.template.recovery]
 subject = "Sereness Match パスワード再設定"
 content_path = "./supabase/templates/recovery.html"
+
+[auth.external.google]
+enabled = false
+client_id = "env(SERENESS_GOOGLE_CLIENT_ID)"
+secret = "env(SERENESS_GOOGLE_CLIENT_SECRET)"
+skip_nonce_check = false

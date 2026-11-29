@@ -66,6 +66,7 @@ jobs:
           set -euo pipefail
           status="$(supabase status -o json)"
           export VITE_APP_MODE=online
+          export VITE_GOOGLE_AUTH_ENABLED=true
           export VITE_SUPABASE_URL="$(jq -er '.API_URL' <<< "$status")"
           export VITE_SUPABASE_PUBLISHABLE_KEY="$(jq -er '.PUBLISHABLE_KEY' <<< "$status")"
           npm exec -- vite build --outDir ../dist-local-supabase --emptyOutDir
