@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import './auth.css'
+import googleLogo from './google-g.png'
+import { clearGoogleAttempt, isGoogleEnabled, startGoogleAuth, type OAuthCallback } from './google-auth'
 
 const termsVersion = 'local-v1'
 const recoveryKey = 'sereness-auth-recovery'
@@ -36,16 +38,30 @@ const forms: Partial<Record<Screen,string>> = {
 }
 const submit: Partial<Record<Screen,string>> = {register:'確認メールを送る',forgot:'再設定メールを送る',
   resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する'}
-const providers = ['Googleで続ける','Appleで続ける','LINEで続ける','電話番号で続ける']
+const providers = ['Appleで続ける','LINEで続ける','電話番号で続ける']
 const notices = '<footer><details><summary>利用規約</summary>開発環境では架空の情報のみ使用してください。</details>'+
   '<details><summary>プライバシーポリシー</summary>生年月日は非公開です。開発設定のため実在する方の情報は入力しないでください。</details>'+
   '<details><summary>お問い合わせ</summary>正式受付は公開時に案内します。</details></footer>'
 
-export async function mountEmailAuth(endpoint: URL, publishableKey: string, main: HTMLElement) {
+export async function mountEmailAuth(
+  endpoint: URL, publishableKey: string, main: HTMLElement, googleOptIn: boolean, oauth?: OAuthCallback,
+) {
   const callback = new URL(location.pathname,location.origin).toString()
   const client = createClient(endpoint.origin,publishableKey,{
-    auth:{flowType:'pkce',detectSessionInUrl:false,storageKey:storeKey},
+    auth:{flowType:'pkce',detectSessionInUrl:false,storageKey:storeKey,storage:{
+      getItem:key=>localStorage.getItem(key),
+      removeItem:key=>localStorage.removeItem(key),
+      setItem(key,value) {
+        if (key!==storeKey) { localStorage.setItem(key,value); return }
+        // The app uses only Supabase credentials; Google API tokens are unnecessary.
+        const session = JSON.parse(value)
+        delete session.provider_token
+        delete session.provider_refresh_token
+        localStorage.setItem(key,JSON.stringify(session))
+      },
+    }},
   })
+  const googleEnabled = googleOptIn && await isGoogleEnabled(endpoint,publishableKey)
   const section = document.createElement('section')
   section.className = 'auth-card'
   main.append(section)
@@ -56,6 +72,9 @@ export async function mountEmailAuth(endpoint: URL, publishableKey: string, main
     const form = forms[next]
     const routes = next==='login'
       ? '<nav>'+nav('forgot')+nav('resend')+nav('register')+'</nav><div class="auth-providers">'+
+        (googleEnabled
+          ? '<button type="button" class="google-signin" data-action="google"><img alt="" src="'+googleLogo+'">Googleで続ける</button>'
+          : '<button type="button" disabled>Googleで続ける（利用準備中）</button>')+
         providers.map(name=>'<button type="button" disabled>'+name+'（利用準備中）</button>').join('')+'</div>'
       : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
     section.innerHTML = '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
@@ -83,6 +102,7 @@ export async function mountEmailAuth(endpoint: URL, publishableKey: string, main
     const {error} = await client.auth.signOut({scope:global?'global':'local'})
     if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
     sessionStorage.removeItem(recoveryKey)
+    clearGoogleAttempt()
     return true
   }
   section.addEventListener('click',event=>{
@@ -98,6 +118,17 @@ export async function mountEmailAuth(endpoint: URL, publishableKey: string, main
       }
     }
     if (button.dataset.action==='logout') void logout().then(done=>{if(done) render('login','ログアウトしました。')})
+    if (button.dataset.action==='google' && googleEnabled) {
+      pending = true
+      button.disabled = true
+      feedback('Googleの認証画面へ移動しています。')
+      void startGoogleAuth(client,endpoint,callback).catch(()=>{
+        clearGoogleAttempt()
+        pending = false
+        button.disabled = false
+        feedback('Googleログインを開始できませんでした。')
+      })
+    }
   })
   section.addEventListener('submit',event=>{
     event.preventDefault()
@@ -174,7 +205,26 @@ export async function mountEmailAuth(endpoint: URL, publishableKey: string, main
     void consumeLink().catch(()=>render('login','リンクの確認に失敗しました。'))
   })
   if (await consumeLink()) return
+  const returning = clearGoogleAttempt()
+  if (oauth) {
+    if (!returning || !googleEnabled || !oauth.code) {
+      await route(returning && oauth.cancelled ? 'Googleログインをキャンセルしました。' : 'Googleログインを完了できませんでした。')
+      return
+    }
+    const {error}=await client.auth.exchangeCodeForSession(oauth.code)
+    if (error) await route('Googleログインを完了できませんでした。もう一度お試しください。')
+    else {
+      sessionStorage.removeItem(recoveryKey)
+      await route()
+    }
+    return
+  }
+  window.addEventListener('pageshow', event=>{
+    if (!event.persisted || !clearGoogleAttempt()) return
+    pending = false
+    void route('Googleログインをキャンセルしました。')
+  })
   const recoveryUser = sessionStorage.getItem(recoveryKey)
   if (recoveryUser && (await client.auth.getSession()).data.session?.user.id===recoveryUser) render('recover')
-  else await route()
+  else await route(returning ? 'Googleログインをキャンセルしました。' : '')
 }

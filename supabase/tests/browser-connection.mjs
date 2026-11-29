@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
 import { exerciseEmailAuth } from './email-auth-browser.mjs'
+import { exerciseGoogleAuth } from './google-auth-browser.mjs'
 
 const build=new URL('../../dist-local-supabase/',import.meta.url)
 const types={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'}
@@ -40,6 +41,7 @@ try {
   assert.equal(await page.getByRole('link',{name:'新規会員登録'}).count(),0)
   console.log('Browser: local SDK connection, anonymous policy, and absence of server keys and demo fixtures passed.')
   await exerciseEmailAuth(browser,'http://127.0.0.1:'+server.address().port)
+  await exerciseGoogleAuth(browser,'http://127.0.0.1:'+server.address().port)
 } finally {
   await browser?.close()
   server.close()

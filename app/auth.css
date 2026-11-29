@@ -4,3 +4,5 @@
 .auth-card label input,.auth-card select{min-height:2.75rem;color:inherit}.auth-card .auth-feedback:empty{display:none}
 .auth-card button{min-height:2.75rem}.auth-card .auth-secondary{background:#f0e2d1;color:#442d22}.auth-providers button:disabled{color:#675448;background:#f4eee7}
 .auth-card nav,.auth-providers,.auth-card footer{margin-top:1rem}.auth-card footer{font-size:.9rem}.auth-card summary{cursor:pointer}
+.auth-card .google-signin{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:0 12px;background:#fff;color:#1f1f1f;border:1px solid #747775;border-radius:4px;font:500 14px/20px "Google Sans",sans-serif}
+.auth-card .google-signin img{width:18px;height:auto;flex:none}.auth-card .google-signin:disabled{opacity:.6}

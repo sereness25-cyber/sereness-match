@@ -1,11 +1,13 @@
 import { readConfig } from './config'
 import { showStartupNotice } from './startup-notice'
+import { captureOAuthCallback } from './google-auth'
 
 const config = readConfig({
   VITE_APP_MODE: 'online',
   VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
   VITE_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
 })
+const oauth = captureOAuthCallback()
 showStartupNotice(config.mode === 'online')
 
 if (config.mode === 'online' && config.endpoint && config.publicKey) {
@@ -21,7 +23,7 @@ if (config.mode === 'online' && config.endpoint && config.publicKey) {
       const main = document.querySelector('main')
       if (ready && main) {
         const { mountEmailAuth } = await import('./email-auth')
-        await mountEmailAuth(endpoint, key, main)
+        await mountEmailAuth(endpoint, key, main, import.meta.env.VITE_GOOGLE_AUTH_ENABLED==='true', oauth)
       }
     }).catch(() => {
       if (status) status.textContent = 'ローカルSupabaseの接続を確認できませんでした。'

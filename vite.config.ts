@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
-  const allowed = ['VITE_APP_MODE', 'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']
+  const allowed = ['VITE_APP_MODE', 'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY', 'VITE_GOOGLE_AUTH_ENABLED']
   const env = loadEnv(mode, resolve('app'), 'VITE_')
   if (Object.keys(env).some(key => !allowed.includes(key)) ||
       (env.VITE_SUPABASE_PUBLISHABLE_KEY && !/^sb_publishable_[A-Za-z0-9_-]+$/.test(env.VITE_SUPABASE_PUBLISHABLE_KEY))) {
@@ -19,13 +19,15 @@ export default defineConfig(({ mode }) => {
       name: 'sereness-online-entry',
       transformIndexHtml: {
         order: 'pre',
-        handler: html => html.replace('src="/entry.ts"', 'src="/online-entry.ts"'),
+        handler: html => html.replace('src="/entry.ts"', 'src="/online-entry.ts"')
+          .replace('<head>', '<head><meta name="referrer" content="no-referrer">'),
       },
     }] : [],
     define: demoBuild || onlinePreview ? {
       'import.meta.env.VITE_APP_MODE': JSON.stringify(demoBuild ? 'demo' : 'online'),
       'import.meta.env.VITE_SUPABASE_URL': 'undefined',
       'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': 'undefined',
+      'import.meta.env.VITE_GOOGLE_AUTH_ENABLED': 'undefined',
     } : {},
     build: { outDir: '../dist', emptyOutDir: true },
   }
