@@ -1,5 +1,9 @@
 # Phase 0 テスト報告
 
+## Phase 2-E-1・2-E-2
+
+使い捨てSupabaseの clean / forward でSQLの権限と認証付きAPIを検証する。Phase 2-D適用済みDBからの移行、全既存のSQL/API/Storage、Web・管理者・Pages、オフラインと秘密鍵検査を対象にする。
+
 ## Phase 2-D
 
 GitHub Actions「Phase 2 local Supabase」の clean / forward で、合成JPEG・PNG、SQL権限、認証済みHTTP、Storage署名と失効、並行提出・承認、再提出と削除、既存Phase 2-A〜2-Cを検証する。「Build and test」でフロントエンド回帰を検証する。

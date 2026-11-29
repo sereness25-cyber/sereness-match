@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { createClient } from '@supabase/supabase-js'
+
+const { LOCAL_API_URL: url, LOCAL_DB_URL: db, LOCAL_PUBLISHABLE_KEY: key, LOCAL_SERVICE_KEY: serviceKey } = process.env
+assert.equal(new URL(url).origin, 'http://127.0.0.1:54321')
+assert.equal(new URL(db).host, '127.0.0.1:54322')
+const options = { auth: { persistSession: false, autoRefreshToken: false } }
+const service = createClient(url, serviceKey, options)
+const anon = createClient(url, key, options)
+const sql = statement => execFileSync('psql', [db, '-v', 'ON_ERROR_STOP=1', '-At', '-c', statement], {
+  encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+}).trim()
+const id = value => {
+  assert.match(value, /^[a-f0-9-]{36}$/)
+  return "'" + value + "'::uuid"
+}
+const ok = (reply, label) => {
+  assert.equal(reply.error?.code, undefined, label ?? reply.error?.message)
+  return reply.data
+}
+const denied = (reply, label) => assert.equal(reply.error?.code, '42501', label)
+async function fixture(handle) {
+  const email = 'feature-' + handle + '@example.com'
+  const password = randomUUID() + '-fixture'
+  const { user } = ok(await service.auth.admin.createUser({ email, password, email_confirm: true }))
+  const client = createClient(url, key, options)
+  ok(await client.auth.signInWithPassword({ email, password }))
+  sql("insert into public.accounts(id,status,last_active_at) values (" + id(user.id) + ",'active',now()); " +
+    "insert into public.profiles(user_id,nickname,visibility) values (" + id(user.id) + ",'Fictional','public')")
+  return { id: user.id, client }
+}
+const [free, premium, woman, support, ...viewers] = await Promise.all(
+  ['free','premium','woman','support','viewer1','viewer2','viewer3','viewer4','viewer5','viewer6','viewer7'].map(fixture),
+)
+const [first, stopped, withdrawn] = viewers
+for (const [member, source] of [[premium, 'subscription'], [woman, 'gender_policy'], [support, 'subscription']]) {
+  sql("insert into public.entitlements(user_id,feature_code,source) values (" + id(member.id) +
+    ",'unlimited_footprints','" + source + "')")
+}
+const get = (u, name, args) => u.client.rpc(name, args)
+const patch = (u, name, value) => get(u, name, { p_patch: value })
+const view = (u, target) => get(u, 'get_member_profile', { p_target: target.id })
+const favorite = (u, target) => get(u, 'add_favorite', { p_target: target.id })
+const favoriteRows = async u => ok(await get(u, 'get_favorites'))
+const footprints = async (u, args) => ok(await get(u, 'get_footprints', args))
+
+assert.equal(sql("select count(*) from pg_class where relnamespace='public'::regnamespace and relrowsecurity " +
+  "and relname in ('user_settings','notification_settings','footprints','favorites')"), '4')
+assert.equal(sql("select count(*) from (values ('user_settings'),('notification_settings'),('footprints'),('favorites')) t(name) " +
+  "where not has_table_privilege('authenticated','public.'||name,'SELECT,INSERT,UPDATE,DELETE')"), '4')
+assert.equal(sql("select has_function_privilege('anon','public.get_footprints(integer,timestamptz,uuid)','execute')::text"), 'false')
+assert.deepEqual(ok(await get(free, 'get_user_settings')), {
+  visibility: 'public',show_last_active: true,leave_footprints: true,introduction_opt_in: false,
+})
+assert.deepEqual(ok(await get(free, 'get_notification_settings')), {
+  like_enabled: true,match_enabled: true,message_enabled: true,like_push_enabled: false,
+  match_push_enabled: false,message_push_enabled: false,show_message_preview: false,
+})
+denied(await anon.rpc('get_user_settings'), 'anonymous settings')
+denied(await anon.rpc('get_footprints'), 'anonymous footprints')
+denied(await anon.rpc('add_favorite', { p_target: free.id }), 'anonymous favorite')
+assert.equal(ok(await patch(free,'update_user_settings',{show_last_active:false})).show_last_active,false)
+assert.equal(ok(await get(first,'get_user_settings')).show_last_active,true)
+assert.equal(ok(await patch(free,'update_notification_settings',{like_enabled:false,match_push_enabled:true})).match_push_enabled,true)
+assert.equal(ok(await get(free,'get_notification_settings')).like_enabled,false)
+for (const key of ['user_id','status','plan','private_mode','age_verified_at','identity_verified_at','is_admin','unlimited_footprints']) {
+  assert.equal((await patch(free,'update_user_settings',{[key]:true})).error?.code,'22023')
+}
+assert.equal((await patch(free,'update_notification_settings',{like_enabled:'true'})).error?.code,'22023')
+assert.ok((await get(first,'get_user_settings',{p_user_id:free.id})).error)
+assert.ok((await get(first,'get_member_profile',{p_target:free.id,p_actor:premium.id})).error)
+for (const table of ['user_settings','notification_settings','footprints','favorites']) {
+  denied(await first.client.from(table).select('*'), 'raw read denied: ' + table)
+}
+denied(await first.client.from('user_settings').update({show_last_active:true}).eq('user_id',free.id))
+denied(await first.client.from('footprints').insert({viewer_id:free.id,target_user_id:first.id}))
+denied(await first.client.from('favorites').insert({user_id:free.id,target_user_id:first.id}))
+
+ok(await view(free,free))
+assert.deepEqual(await footprints(free),[])
+assert.equal(ok(await view(first,free)).last_active_at,null)
+const initial = (await footprints(free))[0]
+await delay(10)
+ok(await view(first,free))
+const latest = (await footprints(free))[0]
+assert.equal(latest.view_count,2)
+assert.ok(Date.parse(latest.last_viewed_at)>Date.parse(initial.last_viewed_at))
+ok(await patch(first,'update_user_settings',{leave_footprints:false}))
+ok(await view(first,premium))
+assert.deepEqual(await footprints(premium),[])
+ok(await patch(first,'update_user_settings',{leave_footprints:true}))
+for (const target of [free,premium,woman,support]) {
+  for (const viewer of viewers) ok(await view(viewer,target))
+}
+const freeTop = await footprints(free,{p_limit:50})
+assert.equal(freeTop.length,5)
+assert.deepEqual(freeTop.map(row=>row.viewer_id),viewers.slice(2).reverse().map(u=>u.id))
+const last = freeTop.at(-1)
+assert.deepEqual(await footprints(free,{p_before:last.last_viewed_at,p_before_user:last.viewer_id}),[])
+for (const target of [premium,woman,support]) {
+  const page = await footprints(target,{p_limit:4})
+  const tail = page.at(-1)
+  const next = await footprints(target,{p_limit:4,p_before:tail.last_viewed_at,p_before_user:tail.viewer_id})
+  assert.equal(page.length,4)
+  assert.equal(next.length,3)
+  assert.equal(new Set([...page,...next].map(row=>row.viewer_id)).size,7)
+}
+ok(await patch(free,'update_user_settings',{visibility:'private'}))
+denied(await view(first,free),'private target')
+assert.deepEqual(ok(await first.client.from('profiles').select('user_id').eq('user_id',free.id)),[])
+ok(await patch(free,'update_user_settings',{visibility:'public'}))
+
+const before = ok(await get(free,'get_daily_like_balance'))[0].used_count
+for (const owner of [free,premium,woman,support]) {
+  await Promise.all([favorite(owner,first),favorite(owner,first)]).then(replies=>replies.forEach(reply=>ok(reply)))
+  assert.deepEqual((await favoriteRows(owner)).map(row=>row.target_user_id),[first.id])
+}
+assert.deepEqual(await favoriteRows(first),[])
+assert.equal(ok(await get(free,'get_daily_like_balance'))[0].used_count,before)
+assert.equal(sql('select count(*) from public.likes where sender_id='+id(free.id)),'0')
+assert.equal(sql('select count(*) from public.matches where '+id(free.id)+' in (user_a_id,user_b_id)'),'0')
+ok(await get(premium,'remove_favorite',{p_target:first.id}))
+assert.deepEqual(await favoriteRows(premium),[])
+
+ok(await favorite(first,free))
+ok(await view(first,free))
+assert.equal((await footprints(free))[0].viewer_id,first.id)
+ok(await get(free,'block_member',{p_target:first.id}))
+denied(await favorite(first,free),'blocked favorite')
+denied(await view(first,free),'blocked profile')
+assert.deepEqual(await favoriteRows(free),[])
+assert.deepEqual(await favoriteRows(first),[])
+assert.ok(!(await footprints(free)).some(row=>row.viewer_id===first.id))
+ok(await get(free,'unblock_member',{p_target:first.id}))
+assert.deepEqual(await favoriteRows(free),[])
+assert.ok(!(await footprints(free)).some(row=>row.viewer_id===first.id))
+ok(await view(first,free))
+assert.equal((await footprints(free))[0].view_count,1)
+ok(await favorite(free,first))
+assert.equal((await favoriteRows(free)).length,1)
+
+sql("update public.accounts set status='suspended' where id="+id(stopped.id))
+sql("update public.accounts set status='withdrawn' where id="+id(withdrawn.id))
+for (const unavailable of [stopped,withdrawn]) {
+  denied(await get(unavailable,'get_user_settings'))
+  denied(await patch(unavailable,'update_user_settings',{show_last_active:false}))
+  denied(await view(unavailable,free))
+  denied(await view(free,unavailable))
+  denied(await favorite(free,unavailable))
+  assert.ok(!(await footprints(premium)).some(row=>row.viewer_id===unavailable.id))
+}
+console.log('Phase 2-E SQL grants and authenticated API passed: defaults, strict fields, footprints, paging, favorites and blocking.')
