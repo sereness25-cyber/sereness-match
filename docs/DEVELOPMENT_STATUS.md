@@ -111,3 +111,7 @@ Google OAuthのアプリ実装を追加。運営者による開発プロジェ�
 ## Phase 3-C
 
 Apple OAuthのWeb実装と開発設定手順を追加。Apple・Googleの実接続とidentity連携は未確認。開発専用HTTPS環境は承認待ち。
+
+## Phase 3-D
+
+現行GoTrueのカスタムOIDCはLINE WebのHS256を検証できない。LINEは利用準備中。既存のメール・Google・Apple認証と共通DBを維持。

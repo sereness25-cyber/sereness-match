@@ -70,3 +70,7 @@ PR #6に統合基本仕様の整理版と [Phase 2最初の検証計画](PHASE2_
 ## Phase 3-C
 
 基点はPR #13の統合 d4ebf66dcd4a369bd4f059361a78ae86543ebe5f。ブランチ codex/phase-3-c-apple-auth。既存DBと会員IDを再利用。PR #10・#11は未変更。Apple・Google実接続と連携、AppleのHTTPS許可、リレー送信、鍵更新、退会時失効は継続事項。
+
+## Phase 3-D
+
+基点はPR #14統合 a4350dd440226c40144b355c7b804897e5be37cd。ブランチ codex/phase-3-d-line-auth。LINE WebのHS256非互換により認証実装は保留。 [LINE設定案](LINE_AUTH_SETUP.md) · [SMS設計](SMS_AUTH_PLAN.md)。PR #10・#11は未変更。Google・Apple実接続、自動リンク、外部設定は引き続き待機。
