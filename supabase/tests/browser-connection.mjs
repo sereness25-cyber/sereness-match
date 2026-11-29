@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
+import { createClient } from '@supabase/supabase-js'
 import { exerciseEmailAuth } from './email-auth-browser.mjs'
 import { exerciseOAuth } from './oauth-browser.mjs'
 
@@ -32,6 +33,14 @@ try {
   const page=await browser.newPage()
   const apiRequests=[]
   const localOrigin=new URL(process.env.VITE_SUPABASE_URL).origin
+  assert.equal(localOrigin,'http://127.0.0.1:54321')
+  const localAdmin=createClient(localOrigin,process.env.LOCAL_SERVICE_KEY,{
+    auth:{persistSession:false,autoRefreshToken:false},
+  })
+  const custom=await localAdmin.auth.admin.customProviders.listProviders()
+  if (custom.error) assert.equal(custom.error.code,'feature_disabled')
+  else assert.deepEqual(custom.data.providers,[])
+  console.log('Local Auth custom providers: '+(custom.error?'disabled':'API reachable, no configured providers'))
   page.on('request',request=>{
     if(new URL(request.url()).origin===localOrigin) apiRequests.push(request)
   })
@@ -39,6 +48,21 @@ try {
   await page.getByText('ローカルSupabaseに接続しました。匿名アクセス制限を確認済みです。').waitFor({timeout:10000})
   assert.ok(apiRequests.some(request=>request.method()==='GET' && new URL(request.url()).pathname==='/rest/v1/profiles'))
   assert.equal(await page.getByRole('link',{name:'新規会員登録'}).count(),0)
+  const line = page.getByRole('button',{name:'LINEで続ける（利用準備中）',exact:true})
+  await line.waitFor()
+  assert.ok(await line.isDisabled())
+  await page.route(localOrigin+'/auth/v1/settings', route=>route.fulfill({
+    headers:{'access-control-allow-origin':'*'},
+    json:{external:{google:true,apple:true,line:true,'custom:line':true}},
+  }))
+  await page.reload()
+  await line.waitFor()
+  assert.ok(await line.isDisabled())
+  await line.evaluate(button=>button.click())
+  assert.ok(apiRequests.every(request=>{
+    const url = new URL(request.url())
+    return url.pathname!=='/auth/v1/authorize' && url.searchParams.get('grant_type')!=='pkce'
+  }))
   console.log('Browser: local SDK connection, anonymous policy, and absence of server keys and demo fixtures passed.')
   await exerciseEmailAuth(browser,'http://127.0.0.1:'+server.address().port)
   await exerciseOAuth(browser,'http://127.0.0.1:'+server.address().port,'google')

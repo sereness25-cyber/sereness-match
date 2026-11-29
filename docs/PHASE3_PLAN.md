@@ -30,3 +30,7 @@ Google OAuthアプリ実装済み。実接続と標準自動リンクの判定�
 ## Phase 3-Cと3-D
 
 AppleのWeb実装を追加。外部設定・実接続の前提は [Apple設定手順](APPLE_AUTH_SETUP.md)。次のLINEは開発チャネルとSupabaseの正式なカスタムOAuth/OIDC方式の可否を検証してから、最小スコープ、共通UUID、キャンセル・state・nonce、メール・Google・Appleの回帰を実装する。友だちやトークの権限は要求しない。
+
+## Phase 3-Dの判定と3-Eの前提
+
+現行のSupabase AuthとLINE Webの署名検証は互換性を確認できない。公式の検証を保つ方式を選定するまでは準備中。 [LINE接続調査](LINE_AUTH_SETUP.md)。3-Eは承認後、実送信なしの固定OTPと共通UUIDの設計から始める。 [SMS計画](SMS_AUTH_PLAN.md)

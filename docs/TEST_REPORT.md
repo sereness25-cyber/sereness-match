@@ -66,3 +66,7 @@ CIはGoogleへの遷移と成功返答を模擬し、実ローカルSupabaseで�
 ## Phase 3-C
 
 CIはGoogleとAppleのプロバイダ側応答を模擬し、実ローカルSupabaseの無効コード、共通登録、停止・RLS、メール回帰を検証する。Apple模擬会員は氏名なしと架空リレーアドレス。外部state・nonce・署名・実連携はHTTPS開発環境での受入待ち。
+
+## Phase 3-D
+
+GoTrue固定版のソースとLINE公式Discovery・Web署名仕様を照合。CIはカスタムプロバイダの読み取りと、模擬設定にLINEが含まれてもブラウザで認証へ遷移しないこと、既存のメール・Google・AppleおよびSQL/API/Storage・デモを検証する。実LINE認証は互換方式が確定してから実施。

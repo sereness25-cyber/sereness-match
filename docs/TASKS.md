@@ -76,3 +76,9 @@ Phase 2は運営者の指示を受けて開始する。開発用またはロー�
 - [x] Supabase Apple OAuth、PKCE復帰、公式ボタン、共通会員登録。
 - [ ] Apple開発権限、HTTPS接続先、実Apple Accountの認証、非公開メール、identity連携、シークレット失効を検証。
 - [ ] Phase 3-D LINEは承認後。Supabaseの開発用カスタムOAuth/OIDCで共通UUID、state・nonce・所有確認を実証。
+
+## Phase 3-D・3-E
+
+- [x] LINE署名互換性、SDKとCLIの調査、開発設定案、準備中状態の回帰テスト。
+- [ ] 標準対応版または公式検証APIと準拠の仲介基盤を選定し、メール未取得、UUID自動連携、HTTPS開発環境を承認・検証する。
+- [ ] SMSは承認後に固定テスト番号と共通UUIDの制約から着手。[SMS計画](SMS_AUTH_PLAN.md)
