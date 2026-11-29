@@ -2,15 +2,17 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 
-export async function exerciseGoogleAuth(browser, origin) {
+export async function exerciseOAuth(browser, origin, provider) {
+  const label = provider==='apple'?'Apple':'Google'
   const api = process.env.VITE_SUPABASE_URL
   const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY
   assert.equal(new URL(api).origin,'http://127.0.0.1:54321')
   const options = {auth:{persistSession:false,autoRefreshToken:false}}
   const admin = createClient(api,process.env.LOCAL_SERVICE_KEY,options)
-  const credentials = {email:'google-test-'+randomUUID()+'@example.com',password:randomUUID()+'!Test'}
+  const domain = provider==='apple'?'privaterelay.appleid.com':'example.com'
+  const credentials = {email:provider+'-test-'+randomUUID()+'@'+domain,password:randomUUID()+'!Test'}
   const {data:created,error:creationError}=await admin.auth.admin.createUser({
-    ...credentials,email_confirm:true,user_metadata:{
+    ...credentials,email_confirm:true,user_metadata:provider==='apple'?{}:{
       full_name:'Synthetic Provider Name',avatar_url:'https://example.invalid/provider-avatar.png',
     },
   })
@@ -22,7 +24,7 @@ export async function exerciseGoogleAuth(browser, origin) {
   const context=await browser.newContext()
   const page=await context.newPage()
   const heading=name=>page.getByRole('heading',{name,exact:true}).waitFor()
-  const google=()=>page.getByRole('button',{name:'Googleで続ける',exact:true})
+  const oauthButton=()=>page.getByRole('button',{name:label+'で続ける',exact:true})
   let response='access_denied'
   let authorized=0
   let exchanged=0
@@ -30,21 +32,22 @@ export async function exerciseGoogleAuth(browser, origin) {
   try {
     await page.goto(origin)
     await heading('ログイン')
-    assert.ok(await page.getByRole('button',{name:'Googleで続ける（利用準備中）'}).isDisabled())
+    assert.ok(await page.getByRole('button',{name:label+'で続ける（利用準備中）'}).isDisabled())
     await context.route(api+'/auth/v1/settings',route=>route.fulfill({
-      json:{external:{google:true}},headers,
+      json:{external:{[provider]:true}},headers,
     }))
     await context.route(api+'/auth/v1/authorize?**',async route=>{
       const target=new URL(route.request().url())
-      assert.equal(target.searchParams.get('provider'),'google')
-      assert.equal(target.searchParams.get('prompt'),'select_account')
+      assert.equal(target.searchParams.get('provider'),provider)
+      assert.equal(target.searchParams.get('prompt'),provider==='google'?'select_account':null)
       assert.equal(target.searchParams.get('redirect_to'),origin+'/')
       assert.match(target.searchParams.get('code_challenge') ?? '',/^[\w-]{43}$/)
       assert.equal(target.searchParams.get('code_challenge_method')?.toLowerCase(),'s256')
       assert.ok(!target.searchParams.has('scopes'))
       authorized++
       const suffix=response==='access_denied'?'?error=access_denied&error_description=synthetic':
-        '?code='+response
+        response==='provider-error'?'#error=server_error&error_code=unexpected_failure&error_description=synthetic':
+          '?code='+response
       await route.fulfill({status:302,headers:{location:origin+'/'+suffix}})
     })
     await context.route(api+'/auth/v1/token?grant_type=pkce',async route=>{
@@ -58,21 +61,26 @@ export async function exerciseGoogleAuth(browser, origin) {
       } else await route.continue()
     })
     await page.goto(origin+'/?code=unsolicited')
-    await page.getByText('Googleログインを完了できませんでした。').waitFor()
+    await page.getByText('ログインを完了できませんでした。',{exact:true}).waitFor()
     assert.equal(new URL(page.url()).search,'')
     assert.equal(exchanged,0)
     await page.goto(origin+'/?next=https://example.invalid/')
-    await google().evaluate(button=>{button.click();button.click()})
-    await page.getByText('Googleログインをキャンセルしました。').waitFor()
+    await oauthButton().evaluate(button=>{button.click();button.click()})
+    await page.getByText(label+'ログインをキャンセルしました。').waitFor()
     assert.equal(authorized,1)
     assert.equal(exchanged,0)
+    response='provider-error'
+    await oauthButton().click()
+    await page.getByText(label+'ログインを完了できませんでした。',{exact:false}).waitFor()
+    assert.equal(exchanged,0)
+    assert.equal(new URL(page.url()).hash,'')
     response='invalid-code'
-    await google().click()
-    await page.getByText('Googleログインを完了できませんでした。',{exact:false}).waitFor()
+    await oauthButton().click()
+    await page.getByText(label+'ログインを完了できませんでした。',{exact:false}).waitFor()
     assert.equal(exchanged,1)
     assert.equal(new URL(page.url()).search,'')
     response='synthetic-success'
-    await google().click()
+    await oauthButton().click()
     await heading('初回プロフィール登録')
     assert.equal(await page.getByLabel('ニックネーム').inputValue(),'')
     await page.reload()
@@ -91,6 +99,10 @@ export async function exerciseGoogleAuth(browser, origin) {
       [{user_id:created.user.id,nickname:'Fixture'}])
     await page.reload()
     await heading('ホーム')
+    assert.equal(await page.getByText(credentials.email,{exact:false}).count(),0)
+    await page.goto(origin+'/?code=synthetic-success')
+    await heading('ホーム')
+    assert.equal(exchanged,2,'a replay without a new pending attempt is blocked')
     const stopped=await admin.from('accounts').update({status:'suspended'}).eq('id',created.user.id)
     assert.ok(!stopped.error)
     await page.reload()
@@ -102,5 +114,5 @@ export async function exerciseGoogleAuth(browser, origin) {
   } finally {
     await context.close()
   }
-  console.log('Google-flow simulation with live local Supabase: PKCE, callbacks, URL cleanup, privacy, session and onboarding passed.')
+  console.log(label+'-flow simulation with live local Supabase: PKCE, callbacks, URL cleanup, privacy, session and onboarding passed.')
 }

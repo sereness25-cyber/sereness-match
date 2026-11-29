@@ -26,3 +26,7 @@ SMSの費用比較では、Twilioの日本向けProgrammable Messagingは送信1
 ## Phase 3-Bの実装状況と3-Cの前提
 
 Google OAuthアプリ実装済み。実接続と標準自動リンクの判定手順は [Google認証設定](GOOGLE_AUTH_SETUP.md)。3-Cでは開発用Apple Services ID・HTTPSコールバック・署名鍵の更新を準備し、非公開メール、nonce、Web復帰、既存メール／Googleの回帰を検証する。iOSネイティブ復帰はCapacitor工程でも確認する。
+
+## Phase 3-Cと3-D
+
+AppleのWeb実装を追加。外部設定・実接続の前提は [Apple設定手順](APPLE_AUTH_SETUP.md)。次のLINEは開発チャネルとSupabaseの正式なカスタムOAuth/OIDC方式の可否を検証してから、最小スコープ、共通UUID、キャンセル・state・nonce、メール・Google・Appleの回帰を実装する。友だちやトークの権限は要求しない。

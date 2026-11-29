@@ -62,3 +62,7 @@ GitHub ActionsのPhase 2 local Supabase（clean）でChromeとローカルメー
 ## Phase 3-B
 
 CIはGoogleへの遷移と成功返答を模擬し、実ローカルSupabaseで無効コード、会員RPC、認証セッション・RLS、停止・ログアウト、既存メール経路を検証する。実Googleでの署名・state、アカウント自動リンク、スマートフォン/PWAの検証は外部設定後。
+
+## Phase 3-C
+
+CIはGoogleとAppleのプロバイダ側応答を模擬し、実ローカルSupabaseの無効コード、共通登録、停止・RLS、メール回帰を検証する。Apple模擬会員は氏名なしと架空リレーアドレス。外部state・nonce・署名・実連携はHTTPS開発環境での受入待ち。

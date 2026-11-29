@@ -107,3 +107,7 @@ PR #6上で仕様書を整理し、接続先分離、マイグレーションの
 ## Phase 3-B
 
 Google OAuthのアプリ実装を追加。運営者による開発プロジェクト設定と実際のGoogle接続・自動リンク確認は待機中。メール認証とデモを維持。
+
+## Phase 3-C
+
+Apple OAuthのWeb実装と開発設定手順を追加。Apple・Googleの実接続とidentity連携は未確認。開発専用HTTPS環境は承認待ち。

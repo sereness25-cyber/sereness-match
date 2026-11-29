@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import './auth.css'
 import googleLogo from './google-g.png'
-import { clearGoogleAttempt, isGoogleEnabled, startGoogleAuth, type OAuthCallback } from './google-auth'
+import appleButton from './apple-signin.png'
+import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallback, type OAuthProvider } from './oauth-auth'
 
 const termsVersion = 'local-v1'
 const recoveryKey = 'sereness-auth-recovery'
@@ -38,13 +39,15 @@ const forms: Partial<Record<Screen,string>> = {
 }
 const submit: Partial<Record<Screen,string>> = {register:'確認メールを送る',forgot:'再設定メールを送る',
   resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する'}
-const providers = ['Appleで続ける','LINEで続ける','電話番号で続ける']
+const providers = ['LINEで続ける','電話番号で続ける']
+const providerName = {google:'Google',apple:'Apple'}
 const notices = '<footer><details><summary>利用規約</summary>開発環境では架空の情報のみ使用してください。</details>'+
   '<details><summary>プライバシーポリシー</summary>生年月日は非公開です。開発設定のため実在する方の情報は入力しないでください。</details>'+
   '<details><summary>お問い合わせ</summary>正式受付は公開時に案内します。</details></footer>'
 
 export async function mountEmailAuth(
-  endpoint: URL, publishableKey: string, main: HTMLElement, googleOptIn: boolean, oauth?: OAuthCallback,
+  endpoint: URL, publishableKey: string, main: HTMLElement,
+  optIn: Record<OAuthProvider,boolean>, oauth?: OAuthCallback,
 ) {
   const callback = new URL(location.pathname,location.origin).toString()
   const client = createClient(endpoint.origin,publishableKey,{
@@ -53,7 +56,7 @@ export async function mountEmailAuth(
       removeItem:key=>localStorage.removeItem(key),
       setItem(key,value) {
         if (key!==storeKey) { localStorage.setItem(key,value); return }
-        // The app uses only Supabase credentials; Google API tokens are unnecessary.
+        // Sign-in only needs the Supabase session. Provider tokens stay out of browser storage.
         const session = JSON.parse(value)
         delete session.provider_token
         delete session.provider_refresh_token
@@ -61,7 +64,8 @@ export async function mountEmailAuth(
       },
     }},
   })
-  const googleEnabled = googleOptIn && await isGoogleEnabled(endpoint,publishableKey)
+  const enabled = optIn.google || optIn.apple ? await enabledOAuthProviders(endpoint,publishableKey) : new Set()
+  const available = (provider: OAuthProvider) => optIn[provider] && enabled.has(provider)
   const section = document.createElement('section')
   section.className = 'auth-card'
   main.append(section)
@@ -73,9 +77,12 @@ export async function mountEmailAuth(
     const form = forms[next]
     const routes = next==='login'
       ? '<nav>'+nav('forgot')+nav('resend')+nav('register')+'</nav><div class="auth-providers">'+
-        (googleEnabled
-          ? '<button type="button" class="google-signin" data-action="google"><img alt="" src="'+googleLogo+'">Googleで続ける</button>'
+        (available('google')
+          ? '<button type="button" class="google-signin" data-provider="google"><img alt="" src="'+googleLogo+'">Googleで続ける</button>'
           : '<button type="button" disabled>Googleで続ける（利用準備中）</button>')+
+        (available('apple')
+          ? '<button type="button" class="apple-signin" data-provider="apple" aria-label="Appleで続ける"><img alt="" src="'+appleButton+'"></button>'
+          : '<button type="button" disabled>Appleで続ける（利用準備中）</button>')+
         providers.map(name=>'<button type="button" disabled>'+name+'（利用準備中）</button>').join('')+'</div>'
       : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
     section.innerHTML = '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
@@ -106,7 +113,7 @@ export async function mountEmailAuth(
       const {error} = await client.auth.signOut({scope:global?'global':'local'})
       if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
       sessionStorage.removeItem(recoveryKey)
-      clearGoogleAttempt()
+      clearOAuthAttempt()
       return true
     } finally {
       signingOut = false
@@ -125,15 +132,17 @@ export async function mountEmailAuth(
       }
     }
     if (button.dataset.action==='logout') void logout().then(done=>{if(done) render('login','ログアウトしました。')})
-    if (button.dataset.action==='google' && googleEnabled) {
+    const provider = button.dataset.provider
+    if ((provider==='google' || provider==='apple') && available(provider)) {
+      const name = providerName[provider]
       pending = true
       button.disabled = true
-      feedback('Googleの認証画面へ移動しています。')
-      void startGoogleAuth(client,endpoint,callback).catch(()=>{
-        clearGoogleAttempt()
+      feedback(name+'の認証画面へ移動しています。')
+      void startOAuth(client,provider,endpoint,callback).catch(()=>{
+        clearOAuthAttempt()
         pending = false
         button.disabled = false
-        feedback('Googleログインを開始できませんでした。')
+        feedback(name+'ログインを開始できませんでした。')
       })
     }
   })
@@ -212,9 +221,11 @@ export async function mountEmailAuth(
     void consumeLink().catch(()=>render('login','リンクの確認に失敗しました。'))
   })
   window.addEventListener('pageshow', event=>{
-    if (!event.persisted || !clearGoogleAttempt()) return
+    if (!event.persisted) return
+    const provider = clearOAuthAttempt()
+    if (!provider) return
     pending = false
-    void route('Googleログインをキャンセルしました。')
+    void route(providerName[provider]+'ログインをキャンセルしました。')
   })
   client.auth.onAuthStateChange(event=>{
     if (event==='SIGNED_OUT' && !signingOut && ['onboarding','home','recover','suspended','withdrawn'].includes(screen)) {
@@ -223,14 +234,15 @@ export async function mountEmailAuth(
     }
   })
   if (await consumeLink()) return
-  const returning = clearGoogleAttempt()
+  const returning = clearOAuthAttempt()
+  const name = returning ? providerName[returning]+'ログイン' : 'ログイン'
   if (oauth) {
-    if (!returning || !googleEnabled || !oauth.code) {
-      await route(returning && oauth.cancelled ? 'Googleログインをキャンセルしました。' : 'Googleログインを完了できませんでした。')
+    if (!returning || !available(returning) || !oauth.code) {
+      await route(returning && oauth.cancelled ? name+'をキャンセルしました。' : name+'を完了できませんでした。')
       return
     }
     const {error}=await client.auth.exchangeCodeForSession(oauth.code)
-    if (error) await route('Googleログインを完了できませんでした。もう一度お試しください。')
+    if (error) await route(name+'を完了できませんでした。もう一度お試しください。')
     else {
       sessionStorage.removeItem(recoveryKey)
       await route()
@@ -239,5 +251,5 @@ export async function mountEmailAuth(
   }
   const recoveryUser = sessionStorage.getItem(recoveryKey)
   if (recoveryUser && (await client.auth.getSession()).data.session?.user.id===recoveryUser) render('recover')
-  else await route(returning ? 'Googleログインをキャンセルしました。' : '')
+  else await route(returning ? name+'をキャンセルしました。' : '')
 }

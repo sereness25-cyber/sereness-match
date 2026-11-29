@@ -41,3 +41,7 @@
 ## Phase 3-B
 
 - Supabase Google OAuthとPKCE復帰、確認済み共通会員IDへの接続、設定ガードを追加。デフォルトは無効。
+
+## Phase 3-C
+
+- Apple OAuth、公式日本語ボタン、Googleと共有するPKCE復帰、非公開メールでのオンボーディングを追加。既定は利用準備中。

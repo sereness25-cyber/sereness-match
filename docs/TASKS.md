@@ -70,3 +70,9 @@ Phase 2は運営者の指示を受けて開始する。開発用またはロー�
 - [x] SDKのGoogle OAuth、PKCE復帰、アカウント選択、共通オンボーディング、設定ガード。
 - [ ] 開発用テストユーザーと実Googleで、自動リンク・キャンセル・再ログインを検証。
 - [ ] Phase 3-Cは承認後に着手。
+
+## Phase 3-C
+
+- [x] Supabase Apple OAuth、PKCE復帰、公式ボタン、共通会員登録。
+- [ ] Apple開発権限、HTTPS接続先、実Apple Accountの認証、非公開メール、identity連携、シークレット失効を検証。
+- [ ] Phase 3-D LINEは承認後。Supabaseの開発用カスタムOAuth/OIDCで共通UUID、state・nonce・所有確認を実証。
