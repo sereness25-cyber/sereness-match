@@ -18,8 +18,8 @@ const consents = '<label class="auth-check"><input required type="checkbox" name
   '<label class="auth-check"><input required type="checkbox" name="privacy">プライバシーポリシーに同意する</label>'
 const nav = (screen: Screen) => '<button type="button" class="auth-secondary" data-screen="'+screen+'">'+labels[screen]+'</button>'
 const select = (title: string, name: string, choices: Record<string,string>) =>
-  '<label>'+title+'<select required name="'+name+'"><option value="">選択してください</option>'+
-  Object.entries(choices).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')+'</select></label>'
+  '<div class="auth-field"><label for="auth-'+name+'">'+title+'</label><select required id="auth-'+name+'" name="'+name+'"><option value="">選択してください</option>'+
+  Object.entries(choices).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')+'</select></div>'
 const forms: Partial<Record<Screen,string>> = {
   login:email+password('パスワード')+'<button type="button" data-action="show">パスワードを表示</button>',
   register:email+password('パスワード','password',true)+password('パスワード確認','confirm',true)+consents,
