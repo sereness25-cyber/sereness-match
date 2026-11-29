@@ -152,6 +152,85 @@ export async function exerciseEmailAuth(browser, origin) {
     await heading('ログイン')
     await page.goto(recovery)
     await page.getByText('リンクが無効か、期限切れです。',{exact:false}).waitFor()
+
+    assert.equal((await publicClient.rpc('account_security_summary')).error?.code,'42501')
+    assert.equal((await stranger.rpc('account_security_summary')).error?.code,'42501')
+    const freshDevice=async () => {
+      const device=createClient(api,key,{auth:{persistSession:false,autoRefreshToken:false}})
+      assert.ok(!(await device.auth.signInWithPassword({email,password:updated})).error)
+      return device
+    }
+    const peer=await freshDevice()
+    assert.deepEqual((await peer.rpc('account_security_summary')).data,
+      {has_password:true,email_change_pending:false})
+    const identities=await peer.auth.getUserIdentities()
+    assert.ok(!identities.error && identities.data.identities.length===1)
+    assert.equal((await peer.auth.linkIdentity({provider:'google',options:{skipBrowserRedirect:true}})).error?.code,'manual_linking_disabled')
+    const blockedUnlinks=await Promise.all([(await freshDevice()).auth.unlinkIdentity(identities.data.identities[0]),
+      peer.auth.unlinkIdentity(identities.data.identities[0])])
+    assert.ok(blockedUnlinks.every(result=>result.error?.code==='manual_linking_disabled'))
+    assert.equal((await peer.auth.getUser()).data.user?.id,actor)
+    await fillLogin(updated)
+    await heading('ホーム')
+    const securityButton=page.getByRole('button',{name:'アカウント・セキュリティ'})
+    const openSecurity=async()=>{
+      await page.getByRole('button',{name:'マイページ',exact:true}).click()
+      await securityButton.click()
+    }
+    await openSecurity()
+    await heading('アカウント・セキュリティ')
+    assert.equal(await page.getByText(email,{exact:false}).count(),0)
+    await page.getByRole('button',{name:'現在の端末からログアウト'}).click()
+    await heading('ログイン')
+    assert.ok(!(await peer.auth.refreshSession()).error,'local logout preserves another session')
+    await fillLogin(updated)
+    await heading('ホーム')
+    await openSecurity()
+    await heading('アカウント・セキュリティ')
+    const previousAccess=(await peer.auth.getSession()).data.session.access_token
+    await page.getByRole('button',{name:'すべての端末からログアウト'}).click()
+    await heading('ログイン')
+    assert.ok((await peer.auth.refreshSession()).error,'global logout revokes other refresh tokens')
+    const previous=await fetch(api+'/rest/v1/rpc/account_security_summary',{
+      method:'POST',headers:{apikey:key,Authorization:'Bearer '+previousAccess,'Content-Type':'application/json'},body:'{}',
+    })
+    assert.equal(previous.status,200,'an already-issued JWT can still reach RLS-protected Data API until expiry')
+    await page.reload()
+    await heading('ログイン')
+
+    await fillLogin(updated)
+    await heading('ホーム')
+    const passwordPeer=await freshDevice()
+    const nextPassword=randomUUID()+'!Three'
+    assert.equal((await passwordPeer.auth.updateUser({password:nextPassword})).error?.code,'current_password_required')
+    assert.equal((await passwordPeer.auth.updateUser({password:nextPassword,current_password:pw})).error?.code,'current_password_invalid')
+    const noticeIds=async()=>{
+      const url=new URL('/api/v1/search',mail)
+      url.searchParams.set('query','to:'+email)
+      const reply=await fetch(url)
+      assert.ok(reply.ok)
+      return (await reply.json()).messages.filter(item=>item.Subject?.includes('パスワード変更のお知らせ')).map(item=>item.ID)
+    }
+    const noticesBefore=new Set(await noticeIds())
+    await openSecurity()
+    await page.getByRole('button',{name:'パスワード変更',exact:true}).click()
+    await page.getByLabel('現在のパスワード').fill(updated)
+    await page.locator('input[name="password"]').fill(nextPassword)
+    await page.locator('input[name="confirm"]').fill(nextPassword)
+    await page.getByRole('button',{name:'パスワードを変更する'}).click()
+    await page.getByText('パスワードを変更しました。',{exact:false}).waitFor()
+    assert.ok((await passwordPeer.auth.refreshSession()).error,'password change revokes old refresh sessions')
+    let newNotices=[]
+    for (let attempt=0;attempt<20 && newNotices.length===0;attempt++) {
+      newNotices=(await noticeIds()).filter(id=>!noticesBefore.has(id))
+      if (newNotices.length===0) await delay(250)
+    }
+    assert.equal(newNotices.length,1,'one notice for the successful change')
+    const content=await fetch(new URL('/api/v1/message/'+newNotices[0],mail)).then(r=>r.json())
+    assert.ok(JSON.stringify(content).includes('心当たりがない場合'))
+    assert.ok(!JSON.stringify(content).includes(nextPassword),'the notification contains no password')
+    await fillLogin(nextPassword)
+    await heading('ホーム')
   } finally {
     await fresh.close()
   }

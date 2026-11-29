@@ -7,11 +7,13 @@ import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallbac
 const termsVersion = 'local-v1'
 const recoveryKey = 'sereness-auth-recovery'
 const storeKey = 'sereness-email-auth'
-type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn'
+type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn' |
+  'mypage' | 'security' | 'changePassword'
 const labels: Record<Screen,string> = {
   login:'ログイン', register:'無料会員登録', forgot:'パスワードを忘れた方', resend:'確認メールを再送',
   recover:'パスワード再設定', onboarding:'初回プロフィール登録', home:'ホーム',
   suspended:'利用停止中', withdrawn:'退会済みのアカウント',
+  mypage:'マイページ', security:'アカウント・セキュリティ', changePassword:'パスワード変更',
 }
 const password = (label: string, name = 'password', fresh = false) =>
   '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
@@ -28,6 +30,7 @@ const forms: Partial<Record<Screen,string>> = {
   register:email+password('パスワード','password',true)+password('パスワード確認','confirm',true)+consents,
   forgot:email, resend:email,
   recover:password('新しいパスワード','password',true)+password('パスワード確認','confirm',true),
+  changePassword:password('現在のパスワード','current')+password('新しいパスワード','password',true)+password('パスワード確認','confirm',true),
   onboarding:'<label>ニックネーム<input name="nickname" required maxlength="30"></label>'+
     '<label>生年月日<input name="birthday" type="date" autocomplete="bday" required></label>'+
     select('性別','gender',{male:'男性',female:'女性',other:'その他',undisclosed:'回答しない'})+
@@ -38,7 +41,8 @@ const forms: Partial<Record<Screen,string>> = {
     '<label class="auth-check"><input required type="checkbox" name="eligible">18歳以上で、高校生ではありません</label>'+consents,
 }
 const submit: Partial<Record<Screen,string>> = {register:'確認メールを送る',forgot:'再設定メールを送る',
-  resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する'}
+  resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する',
+  changePassword:'パスワードを変更する'}
 const providerName = {google:'Google',apple:'Apple'}
 const notices = '<footer><details><summary>利用規約</summary>開発環境では架空の情報のみ使用してください。</details>'+
   '<details><summary>プライバシーポリシー</summary>生年月日は非公開です。開発設定のため実在する方の情報は入力しないでください。</details>'+
@@ -71,6 +75,29 @@ export async function mountEmailAuth(
   let screen: Screen = 'login'
   let pending = false
   let signingOut = false
+  let security: {hasPassword:boolean;emailPending:boolean;emailConfirmed:boolean;providers:Set<string>}|undefined
+  const passwordReady = () => Boolean(security?.hasPassword && security.emailConfirmed)
+  const exitButton = '<button type="button" class="auth-secondary" data-action="logout">ログアウト</button>'
+  function securityPanel() {
+    const providerStatus = (provider: OAuthProvider) => {
+      const linked = security?.providers.has(provider)
+      return !security ? '一時的に利用不可' : !available(provider)
+        ? linked ? '連携済み・一時的に利用不可' : '利用準備中' : linked ? '連携済み' : '未連携'
+    }
+    const emailStatus = !security ? '一時的に利用不可' : security.emailPending ? '確認待ち'
+      : passwordReady() ? '連携済み' : '未連携'
+    return '<h3>ログイン方法の管理</h3><dl class="auth-methods">'+
+      '<dt>メールアドレス・パスワード</dt><dd>'+emailStatus+'</dd>'+
+      '<dt>Google</dt><dd>'+providerStatus('google')+'</dd>'+
+      '<dt>Apple</dt><dd>'+providerStatus('apple')+'</dd>'+
+      '<dt>LINE</dt><dd>利用準備中</dd></dl>'+
+      '<p>認証方法の追加・解除は準備中です。最後の有効な方法は解除できません。</p>'+
+      '<nav><button type="button" disabled>メールアドレス変更（準備中）</button>'+
+      (passwordReady()?nav('changePassword'):'<button type="button" disabled>パスワード設定（準備中）</button>')+
+      '<details><summary>アカウント復旧</summary><p>確認済みメールでパスワードを再設定できます。利用できない場合はお問い合わせをご利用ください。</p>'+nav('forgot')+'</details>'+
+      '<button type="button" class="auth-secondary" data-action="logout">現在の端末からログアウト</button>'+
+      '<button type="button" data-action="logout-all">すべての端末からログアウト</button>'+nav('mypage')+'</nav>'
+  }
   function render(next: Screen, message = '', unverified = false) {
     screen = next
     const form = forms[next]
@@ -83,25 +110,39 @@ export async function mountEmailAuth(
           ? '<button type="button" class="apple-signin" data-provider="apple" aria-label="Appleで続ける"><img alt="" src="'+appleButton+'"></button>'
           : '<button type="button" disabled>Appleで続ける（利用準備中）</button>')+
         '<button type="button" disabled>LINEで続ける（利用準備中）</button></div>'
-      : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
+      : next==='changePassword' ? '<nav>'+nav('security')+'</nav>'
+        : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
     section.innerHTML = '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
       '<p class="auth-feedback" aria-live="polite"></p>'+
       (form ? '<form>'+form+'<button type="submit">'+(submit[next] ?? labels[next])+'</button></form>' : '')+
-      (next==='home' ? '<p>'+(unverified ? '年齢確認が完了するまで、交流機能は利用できません。' : 'ログイン済みです。')+'</p>' : '')+
+      (next==='home' ? '<p>'+(unverified ? '年齢確認が完了するまで、交流機能は利用できません。' : 'ログイン済みです。')+'</p>'+
+        '<nav>'+nav('mypage')+'</nav>' : '')+
+      (next==='mypage' ? '<nav>'+nav('security')+nav('home')+'</nav>' : '')+
+      (next==='security' ? securityPanel() : '')+
       (['home','onboarding','recover','suspended','withdrawn'].includes(next)
-        ? '<button type="button" class="auth-secondary" data-action="logout">ログアウト</button>' : '')+routes+notices
+        ? exitButton : '')+routes+notices
     feedback(message)
   }
   function feedback(text: string) {
     const el = section.querySelector('.auth-feedback')
     if (el) el.textContent = text
   }
-  async function route(message = '') {
+  async function route(message = '', destination: 'home'|'mypage'|'security' = 'home') {
     const {data:{session}} = await client.auth.getSession()
     if (!session) { render('login',message); return }
     const {data,error} = await client.rpc('onboarding_status')
     if (error) { render('login','アカウント状態を確認できませんでした。'); return }
-    if (data==='home' || data==='home_unverified') render('home',message,data==='home_unverified')
+    if ((data==='home' || data==='home_unverified') && destination==='security') {
+      const [{data: getUser,error: userError},{data: identity,error: identityError},{data: summary,error: summaryError}]=await Promise.all([
+        client.auth.getUser(),client.auth.getUserIdentities(),client.rpc('account_security_summary'),
+      ])
+      security = !userError && !identityError && !summaryError && getUser.user?.id===session.user.id && summary
+        ? {hasPassword:summary.has_password===true,emailPending:summary.email_change_pending===true,
+          emailConfirmed:Boolean(getUser.user.email_confirmed_at),providers:new Set(identity.identities.map(item=>item.provider))}
+        : undefined
+      if ((await client.auth.getSession()).data.session?.user.id===session.user.id) render('security',message)
+    }
+    else if (data==='home' || data==='home_unverified') render(destination,message,data==='home_unverified')
     else if (data==='onboarding' || data==='suspended' || data==='withdrawn') render(data,message)
     else render('login','メールアドレスの確認を完了してください。')
   }
@@ -112,7 +153,9 @@ export async function mountEmailAuth(
       const {error} = await client.auth.signOut({scope:global?'global':'local'})
       if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
       sessionStorage.removeItem(recoveryKey)
+      security = undefined
       clearOAuthAttempt()
+      void client.realtime.disconnect()
       return true
     } finally {
       signingOut = false
@@ -122,7 +165,9 @@ export async function mountEmailAuth(
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button')
     if (!button || pending) return
     const next = button.dataset.screen as Screen|undefined
-    if (next) render(next)
+    if (next==='security' || next==='home' || next==='mypage') void route('',next)
+    else if (next==='changePassword') { if (screen==='security' && passwordReady()) render(next) }
+    else if (next) render(next)
     if (button.dataset.action==='show') {
       const input = section.querySelector<HTMLInputElement>('input[name="password"]')
       if (input) {
@@ -131,6 +176,7 @@ export async function mountEmailAuth(
       }
     }
     if (button.dataset.action==='logout') void logout().then(done=>{if(done) render('login','ログアウトしました。')})
+    if (button.dataset.action==='logout-all') void logout(true).then(done=>{if(done) render('login','すべての端末からログアウトしました。')})
     const provider = button.dataset.provider
     if ((provider==='google' || provider==='apple') && available(provider)) {
       const name = providerName[provider]
@@ -160,7 +206,7 @@ export async function mountEmailAuth(
     const value = (name: string) => String(form.get(name) ?? '')
     const address=value('email').trim()
     const pw=value('password')
-    if ((screen==='register'||screen==='recover') && pw!==value('confirm')) {
+    if ((screen==='register'||screen==='recover'||screen==='changePassword') && pw!==value('confirm')) {
       feedback('パスワードが一致しません。'); return
     }
     if (screen==='login') {
@@ -175,6 +221,10 @@ export async function mountEmailAuth(
       else await client.auth.resend({type:'signup',email:address,options:{emailRedirectTo:callback}})
       form.delete('password')
       render('login','対象の場合はメールが届きます。受信トレイをご確認ください。')
+    } else if (screen==='changePassword' && passwordReady()) {
+      const {error}=await client.auth.updateUser({password:pw,current_password:value('current')})
+      if (error) { feedback('変更できませんでした。現在のパスワードと入力内容をご確認ください。'); return }
+      if (await logout(true)) render('login','パスワードを変更しました。もう一度ログインしてください。')
     } else if (screen==='recover') {
       const recoveryUser = (await client.auth.getSession()).data.session?.user.id
       if (!recoveryUser || sessionStorage.getItem(recoveryKey)!==recoveryUser) return
@@ -222,13 +272,21 @@ export async function mountEmailAuth(
   window.addEventListener('pageshow', event=>{
     if (!event.persisted) return
     const provider = clearOAuthAttempt()
-    if (!provider) return
-    pending = false
-    void route(providerName[provider]+'ログインをキャンセルしました。')
+    if (provider) {
+      pending = false
+      void route(providerName[provider]+'ログインをキャンセルしました。')
+    } else if (['onboarding','home','mypage','security','changePassword','suspended','withdrawn'].includes(screen)) {
+      const destination=screen==='security' || screen==='changePassword' ? 'security' : screen==='mypage' ? 'mypage' : 'home'
+      security=undefined
+      section.replaceChildren()
+      void route('',destination)
+    }
   })
   client.auth.onAuthStateChange(event=>{
-    if (event==='SIGNED_OUT' && !signingOut && ['onboarding','home','recover','suspended','withdrawn'].includes(screen)) {
+    if (event==='SIGNED_OUT' && !signingOut && ['onboarding','home','mypage','recover','suspended','withdrawn','security','changePassword'].includes(screen)) {
       sessionStorage.removeItem(recoveryKey)
+      security = undefined
+      void client.realtime.disconnect()
       render('login')
     }
   })
