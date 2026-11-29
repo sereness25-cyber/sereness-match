@@ -14,10 +14,15 @@ if (config.mode === 'online' && config.endpoint && config.publicKey) {
   const endpoint = config.endpoint
   const key = config.publicKey
   void import('./supabase').then(({ verifyLocalConnection }) => verifyLocalConnection(endpoint, key))
-    .then(ready => {
+    .then(async ready => {
       if (status) status.textContent = ready
         ? 'ローカルSupabaseに接続しました。匿名アクセス制限を確認済みです。'
         : 'ローカルSupabaseの接続またはアクセス制限を確認できませんでした。'
+      const main = document.querySelector('main')
+      if (ready && main) {
+        const { mountEmailAuth } = await import('./email-auth')
+        await mountEmailAuth(endpoint, key, main)
+      }
     }).catch(() => {
       if (status) status.textContent = 'ローカルSupabaseの接続を確認できませんでした。'
     })

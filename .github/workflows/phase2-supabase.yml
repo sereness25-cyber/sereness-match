@@ -68,6 +68,7 @@ jobs:
           npm exec -- vite build --outDir ../dist-local-supabase --emptyOutDir
           export LOCAL_SERVICE_KEY="$(jq -er '.SERVICE_ROLE_KEY // .SECRET_KEY' <<< "$status")"
           export LOCAL_NEW_SECRET_KEY="$(jq -r '.SECRET_KEY // empty' <<< "$status")"
+          export LOCAL_DB_URL="$(jq -er '.DB_URL' <<< "$status")"
           node supabase/tests/browser-connection.mjs
           if VITE_SUPABASE_PUBLISHABLE_KEY=sb_secret_invalid_fixture npm run build:online-preview >/tmp/sereness-key-guard.log 2>&1; then
             echo 'The browser build accepted a secret key'

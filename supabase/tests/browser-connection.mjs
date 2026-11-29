@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
+import { exerciseEmailAuth } from './email-auth-browser.mjs'
 
 const build=new URL('../../dist-local-supabase/',import.meta.url)
 const types={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'}
@@ -23,7 +24,7 @@ const server=createServer(async(req,res)=>{
     res.end(await readFile(new URL(file,build)))
   } catch {res.writeHead(404).end()}
 })
-await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+await new Promise(resolve=>server.listen(5174,'127.0.0.1',resolve))
 let browser
 try {
   browser=await chromium.launch({channel:'chrome',headless:true})
@@ -38,6 +39,7 @@ try {
   assert.ok(apiRequests.some(request=>request.method()==='GET' && new URL(request.url()).pathname==='/rest/v1/profiles'))
   assert.equal(await page.getByRole('link',{name:'新規会員登録'}).count(),0)
   console.log('Browser: local SDK connection, anonymous policy, and absence of server keys and demo fixtures passed.')
+  await exerciseEmailAuth(browser,'http://127.0.0.1:'+server.address().port)
 } finally {
   await browser?.close()
   server.close()
