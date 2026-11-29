@@ -20,6 +20,8 @@ export async function exerciseSmsAuth(browser, origin) {
   const page=await context.newPage()
   const heading=name=>page.getByRole('heading',{name,exact:true}).waitFor()
   try {
+    const settings=await fetch(api+'/auth/v1/settings',{headers:{apikey:key}})
+    assert.ok(settings.ok && (await settings.json()).external?.phone,'Phone Auth is enabled in the disposable stack')
     assert.ok((await request(other)).error,'login-only must not register unknown phone')
     assert.equal(sql('-c',"select count(*) from auth.users where phone in ('"+other+"','"+other.slice(1)+"')"),'0')
     await page.goto(origin)
@@ -30,7 +32,14 @@ export async function exerciseSmsAuth(browser, origin) {
     await page.getByText('日本の携帯電話番号を入力してください。',{exact:false}).waitFor()
     await page.getByLabel('電話番号（日本 +81）').fill('0'+phone.slice(3))
     await page.getByLabel('SMSで新規登録する').check()
+    const signupReply=page.waitForResponse(reply=>new URL(reply.url()).pathname==='/auth/v1/otp' && reply.request().method()==='POST')
     await page.getByRole('button',{name:'認証コードを送信'}).click()
+    const reply=await signupReply
+    if (!reply.ok()) {
+      const error=await reply.json()
+      const errorCode=String(error.error_code ?? error.code ?? '').replace(/[^a-z0-9_]/g,'')
+      assert.fail('Fixed OTP signup failed with HTTP '+reply.status()+' and code '+errorCode)
+    }
     await heading('SMS認証コード')
     assert.ok(await page.getByRole('button',{name:/再送まで/}).isDisabled())
     assert.equal(await page.getByText(phone,{exact:false}).count(),0)
@@ -41,6 +50,10 @@ export async function exerciseSmsAuth(browser, origin) {
     await page.getByLabel('6桁の認証コード').fill(code)
     await page.getByRole('button',{name:'認証する',exact:true}).click()
     await heading('電話番号を確認しました')
+    assert.equal(await page.evaluate(number=>{
+      const stored=localStorage.getItem('sereness-email-auth') ?? ''
+      return stored.includes(number) || stored.includes(number.slice(1))
+    },phone),false,'phone is absent from the SDK session JSON')
     await page.reload()
     await heading('電話番号を確認しました')
     assert.ok((await check(code)).error,'consumed OTP is rejected')
@@ -73,6 +86,10 @@ export async function exerciseSmsAuth(browser, origin) {
     assert.equal((await backend.from('accounts').update({age_verified_at:new Date().toISOString()}).eq('id',actor)).error?.code,'42501')
     assert.equal((await backend.from('admins').insert({auth_user_id:actor})).error?.code,'42501')
     assert.equal(sql('-c',"select has_column_privilege('authenticated','public.account_private','phone_number','SELECT')::text"),'false')
+    sql('-c',"update auth.users set email='pending-"+actor+"@example.com' where id='"+actor+"'")
+    assert.equal((await backend.rpc('onboarding_status')).data,'unconfirmed','phone cannot replace confirmation of an existing email')
+    assert.deepEqual((await backend.from('profiles').select('user_id').eq('user_id',actor)).data,[])
+    sql('-c',"update auth.users set email=null where id='"+actor+"'")
     sql('-c',"update public.accounts set status='suspended' where id='"+actor+"'")
     await page.reload()
     await heading('利用停止中')

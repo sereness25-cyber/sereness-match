@@ -41,7 +41,7 @@ subject = "Sereness Match パスワード再設定"
 content_path = "./supabase/templates/recovery.html"
 
 [auth.sms]
-enable_signup = false
+enabled = false
 enable_confirmations = true
 max_frequency = "60s"
 otp_expiry = 300

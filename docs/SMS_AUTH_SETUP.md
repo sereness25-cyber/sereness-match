@@ -4,7 +4,7 @@ Phase 3-Eは使い捨てのループバックSupabaseと固定テストOTPを対
 
 ## 固定テストでの確認
 
-1. 使い捨ての新しい作業コピーに限定し、supabase/config.toml の auth.sms.enable_signup を有効化する。enable_confirmations=true、otp_length=6、otp_expiry=300 秒、max_frequency=60s は候補値。専用の auth.sms.test_otp に検証用番号とその場で生成した6桁を設定する。CIの「Enable test-only OTP without an SMS sender」が再現例。設定差分とコードは保存・共有しない。配信事業者とSend SMS Hookは有効化しない。
+1. 使い捨ての新しい作業コピーでSupabase CLIを起動する。使用中のCLIは配信事業者がないと電話ログインを無効化するため、CIのテスト用スクリプトだけでローカルAuthコンテナへ固定番号・毎回生成するコードを渡す。SMS_TEST_NUMBER、SMS_TEST_OTHER、SMS_TEST_CODE をローカル環境に設定して bash supabase/tests/enable-local-sms-fixture.sh を実行する。6桁、300秒、再送60秒を設定。テスト用スクリプトは配信事業者や送信Hookが有効な場合に停止する。資格情報・コードを保存・共有しない。
 2. Supabase CLIを起動し、app/.env.local に既存のオンライン用ループバックURL・公開キーと VITE_SMS_TEST_ENABLED=true を設定。フラグは公開可能な値。npm run dev -- --host 127.0.0.1 --port 5174 で接続する。
 3. 日本の携帯番号へ固定コードを発行し、誤入力、期限切れ、再送、ログイン専用と登録の違い、セッション復元を確認する。配信サービスへは送られない。固定値は再発行後も同じテスト値のため、本番の新旧コード比較は実配信に代わる試験手段と新規OTPで別途確認する。
 4. 確認済み電話のみの会員は、現行の登録画面では会員有効化の承認待ちで止まる。方式AのSQLは supabase/tests/phone-only-onboarding.proposal.sql に分離し、CI末尾の使い捨てDBでのみ試す。

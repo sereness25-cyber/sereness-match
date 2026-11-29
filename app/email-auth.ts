@@ -63,6 +63,11 @@ export async function mountEmailAuth(
         const session = JSON.parse(value)
         delete session.provider_token
         delete session.provider_refresh_token
+        if (session.user) {
+          delete session.user.phone
+          delete session.user.identities
+          if (session.user.user_metadata) delete session.user.user_metadata.phone
+        }
         localStorage.setItem(key,JSON.stringify(session))
       },
     }},

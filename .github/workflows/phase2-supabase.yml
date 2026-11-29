@@ -30,8 +30,6 @@ jobs:
           code="$(node -e "process.stdout.write(String(require('node:crypto').randomInt(100000,1000000)))")"
           printf '::add-mask::%s\n' "$code"
           printf 'SMS_TEST_NUMBER=+819012345678\nSMS_TEST_OTHER=+819012345679\nSMS_TEST_CODE=%s\n' "$code" > "$RUNNER_TEMP/sereness-sms-test.env"
-          sed -i '/^\[auth\.sms\]/,/^\[/s/^enable_signup = false$/enable_signup = true/' supabase/config.toml
-          printf '\n[auth.sms.test_otp]\n819012345678 = "%s"\n819012345679 = "%s"\n' "$code" "$code" >> supabase/config.toml
       - name: Hold the onboarding migration for forward testing
         if: matrix.migration-path == 'forward'
         run: mv supabase/migrations/20261129050000_email_onboarding.sql "$RUNNER_TEMP/"
@@ -47,6 +45,14 @@ jobs:
             mv supabase/migrations/20261129030*.sql "$RUNNER_TEMP/sereness-phase2d/"
           fi
           supabase start -x realtime,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Start the disposable Auth fixture without a sender
+        if: matrix.migration-path == 'clean'
+        run: |
+          set -euo pipefail
+          set -a
+          source "$RUNNER_TEMP/sereness-sms-test.env"
+          set +a
+          bash supabase/tests/enable-local-sms-fixture.sh
       - name: Provision fictional accounts and verify SQL and API policies
         env:
           MIGRATION_PATH: ${{ matrix.migration-path }}
