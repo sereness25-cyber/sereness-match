@@ -1,5 +1,9 @@
 # Sereness Match
 
+## ローカル正式メール認証の検証
+
+Supabase CLIでローカル環境を起動し、app/.env.local に VITE_APP_MODE=online、VITE_SUPABASE_URL（CLIのAPI URL）、VITE_SUPABASE_PUBLISHABLE_KEY（公開キー）を設定する。npm run dev -- --host 127.0.0.1 --port 5174 で http://127.0.0.1:5174/ を開く。架空メールを使用し、同じCLIが表示するMailpitで確認・再設定メールを受信する。本番設定は [認証開発計画](docs/PHASE3_PLAN.md) を参照。
+
 ## ローカル審査書類API
 
 Node側の createVerificationServer を利用し、Supabase CLIが返すループバックURL、公開キー、サービスキーをサーバー環境から渡します。Viteや端末にサービスキーを渡さないでください。動作例は supabase/tests/verification-integration.mjs を参照してください。

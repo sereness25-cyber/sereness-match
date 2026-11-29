@@ -1,0 +1,180 @@
+import { createClient } from '@supabase/supabase-js'
+import './auth.css'
+
+const termsVersion = 'local-v1'
+const recoveryKey = 'sereness-auth-recovery'
+const storeKey = 'sereness-email-auth'
+type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn'
+const labels: Record<Screen,string> = {
+  login:'ログイン', register:'無料会員登録', forgot:'パスワードを忘れた方', resend:'確認メールを再送',
+  recover:'パスワード再設定', onboarding:'初回プロフィール登録', home:'ホーム',
+  suspended:'利用停止中', withdrawn:'退会済みのアカウント',
+}
+const password = (label: string, name = 'password', fresh = false) =>
+  '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
+  (fresh ? 'new-password' : 'current-password')+'" maxlength="72" '+(fresh ? 'minlength="12"' : '')+'></label>'
+const email = '<label>メールアドレス<input required type="email" name="email" autocomplete="email" maxlength="254"></label>'
+const consents = '<label class="auth-check"><input required type="checkbox" name="terms">利用規約に同意する</label>'+
+  '<label class="auth-check"><input required type="checkbox" name="privacy">プライバシーポリシーに同意する</label>'
+const nav = (screen: Screen) => '<button type="button" class="auth-secondary" data-screen="'+screen+'">'+labels[screen]+'</button>'
+const select = (title: string, name: string, choices: Record<string,string>) =>
+  '<div class="auth-field"><label for="auth-'+name+'">'+title+'</label><select required id="auth-'+name+'" name="'+name+'"><option value="">選択してください</option>'+
+  Object.entries(choices).map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')+'</select></div>'
+const forms: Partial<Record<Screen,string>> = {
+  login:email+password('パスワード')+'<button type="button" data-action="show">パスワードを表示</button>',
+  register:email+password('パスワード','password',true)+password('パスワード確認','confirm',true)+consents,
+  forgot:email, resend:email,
+  recover:password('新しいパスワード','password',true)+password('パスワード確認','confirm',true),
+  onboarding:'<label>ニックネーム<input name="nickname" required maxlength="30"></label>'+
+    '<label>生年月日<input name="birthday" type="date" autocomplete="bday" required></label>'+
+    select('性別','gender',{male:'男性',female:'女性',other:'その他',undisclosed:'回答しない'})+
+    select('希望するお相手の性別','preferred',{male:'男性',female:'女性',any:'指定しない'})+
+    '<label>居住地域（都道府県）<input name="prefecture" required maxlength="30" autocomplete="address-level1"></label>'+
+    select('利用目的','purpose',{dating:'恋活',marriage:'婚活',remarriage:'再婚活'})+
+    select('婚姻歴','history',{never:'なし',divorced:'離婚',widowed:'死別',undisclosed:'回答しない'})+
+    '<label class="auth-check"><input required type="checkbox" name="eligible">18歳以上で、高校生ではありません</label>'+consents,
+}
+const submit: Partial<Record<Screen,string>> = {register:'確認メールを送る',forgot:'再設定メールを送る',
+  resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する'}
+const providers = ['Googleで続ける','Appleで続ける','LINEで続ける','電話番号で続ける']
+const notices = '<footer><details><summary>利用規約</summary>開発環境では架空の情報のみ使用してください。</details>'+
+  '<details><summary>プライバシーポリシー</summary>生年月日は非公開です。開発設定のため実在する方の情報は入力しないでください。</details>'+
+  '<details><summary>お問い合わせ</summary>正式受付は公開時に案内します。</details></footer>'
+
+export async function mountEmailAuth(endpoint: URL, publishableKey: string, main: HTMLElement) {
+  const callback = new URL(location.pathname,location.origin).toString()
+  const client = createClient(endpoint.origin,publishableKey,{
+    auth:{flowType:'pkce',detectSessionInUrl:false,storageKey:storeKey},
+  })
+  const section = document.createElement('section')
+  section.className = 'auth-card'
+  main.append(section)
+  let screen: Screen = 'login'
+  let pending = false
+  function render(next: Screen, message = '', unverified = false) {
+    screen = next
+    const form = forms[next]
+    const routes = next==='login'
+      ? '<nav>'+nav('forgot')+nav('resend')+nav('register')+'</nav><div class="auth-providers">'+
+        providers.map(name=>'<button type="button" disabled>'+name+'（利用準備中）</button>').join('')+'</div>'
+      : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
+    section.innerHTML = '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
+      '<p class="auth-feedback" aria-live="polite"></p>'+
+      (form ? '<form>'+form+'<button type="submit">'+(submit[next] ?? labels[next])+'</button></form>' : '')+
+      (next==='home' ? '<p>'+(unverified ? '年齢確認が完了するまで、交流機能は利用できません。' : 'ログイン済みです。')+'</p>' : '')+
+      (['home','onboarding','recover','suspended','withdrawn'].includes(next)
+        ? '<button type="button" class="auth-secondary" data-action="logout">ログアウト</button>' : '')+routes+notices
+    feedback(message)
+  }
+  function feedback(text: string) {
+    const el = section.querySelector('.auth-feedback')
+    if (el) el.textContent = text
+  }
+  async function route(message = '') {
+    const {data:{session}} = await client.auth.getSession()
+    if (!session) { render('login',message); return }
+    const {data,error} = await client.rpc('onboarding_status')
+    if (error) { render('login','アカウント状態を確認できませんでした。'); return }
+    if (data==='home' || data==='home_unverified') render('home',message,data==='home_unverified')
+    else if (data==='onboarding' || data==='suspended' || data==='withdrawn') render(data,message)
+    else render('login','メールアドレスの確認を完了してください。')
+  }
+  async function logout(global = false) {
+    const {error} = await client.auth.signOut({scope:global?'global':'local'})
+    if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
+    sessionStorage.removeItem(recoveryKey)
+    return true
+  }
+  section.addEventListener('click',event=>{
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button')
+    if (!button || pending) return
+    const next = button.dataset.screen as Screen|undefined
+    if (next) render(next)
+    if (button.dataset.action==='show') {
+      const input = section.querySelector<HTMLInputElement>('input[name="password"]')
+      if (input) {
+        input.type=input.type==='password'?'text':'password'
+        button.textContent=input.type==='text'?'パスワードを隠す':'パスワードを表示'
+      }
+    }
+    if (button.dataset.action==='logout') void logout().then(done=>{if(done) render('login','ログアウトしました。')})
+  })
+  section.addEventListener('submit',event=>{
+    event.preventDefault()
+    if (pending || !(event.target instanceof HTMLFormElement)) return
+    const form = event.target
+    pending = true
+    form.querySelector('button[type="submit"]')?.setAttribute('disabled','')
+    void perform(new FormData(form)).catch(()=>feedback('通信できませんでした。もう一度お試しください。')).finally(()=>{
+      pending=false
+      form.querySelector('button[type="submit"]')?.removeAttribute('disabled')
+    })
+  })
+  async function perform(form: FormData) {
+    const value = (name: string) => String(form.get(name) ?? '')
+    const address=value('email').trim()
+    const pw=value('password')
+    if ((screen==='register'||screen==='recover') && pw!==value('confirm')) {
+      feedback('パスワードが一致しません。'); return
+    }
+    if (screen==='login') {
+      const {error}=await client.auth.signInWithPassword({email:address,password:pw})
+      if (error) feedback('ログインできませんでした。入力内容とメール確認状況をご確認ください。')
+      else await route()
+    } else if (screen==='register' || screen==='forgot' || screen==='resend') {
+      if (screen==='register') {
+        if (!form.has('terms') || !form.has('privacy')) return
+        await client.auth.signUp({email:address,password:pw,options:{emailRedirectTo:callback}})
+      } else if (screen==='forgot') await client.auth.resetPasswordForEmail(address,{redirectTo:callback})
+      else await client.auth.resend({type:'signup',email:address,options:{emailRedirectTo:callback}})
+      form.delete('password')
+      render('login','対象の場合はメールが届きます。受信トレイをご確認ください。')
+    } else if (screen==='recover') {
+      const recoveryUser = (await client.auth.getSession()).data.session?.user.id
+      if (!recoveryUser || sessionStorage.getItem(recoveryKey)!==recoveryUser) return
+      const {error}=await client.auth.updateUser({password:pw})
+      if (error) {feedback('パスワードを更新できませんでした。');return}
+      if (await logout(true)) render('login','パスワードを更新しました。もう一度ログインしてください。')
+    } else if (screen==='onboarding') {
+      const {error}=await client.rpc('complete_onboarding',{
+        p_nickname:value('nickname'),p_birth_date:value('birthday'),p_gender:value('gender'),
+        p_preferred_gender:value('preferred'),p_prefecture:value('prefecture'),p_purpose:value('purpose'),
+        p_marital_history:value('history'),p_not_high_school:form.has('eligible'),
+        p_terms_version:form.has('terms')?termsVersion:null,p_privacy_version:form.has('privacy')?termsVersion:null,
+      })
+      if (error) {
+        if (error.code==='42501') await route()
+        else feedback('登録できませんでした。年齢と入力内容をご確認ください。')
+      } else await route('プロフィールを登録しました。')
+    }
+  }
+
+  async function consumeLink() {
+    const fragment = new URLSearchParams(location.hash.slice(1))
+    if (!fragment.has('token_hash') && !fragment.has('error')) return false
+    history.replaceState(null,'',location.pathname)
+    const type = fragment.get('type')
+    const hash = fragment.get('token_hash')
+    if (hash && (type==='signup'||type==='recovery')) {
+      const {data,error}=await client.auth.verifyOtp({token_hash:hash,type})
+      if (error) render('login','リンクが無効か、期限切れです。新しいメールをお取り寄せください。')
+      else if (type==='recovery' && data.user) {
+        sessionStorage.setItem(recoveryKey,data.user.id)
+        render('recover')
+      } else {
+        sessionStorage.removeItem(recoveryKey)
+        await route('メールアドレスを確認しました。')
+      }
+    } else {
+      render('login','リンクが無効か、期限切れです。')
+    }
+    return true
+  }
+  window.addEventListener('hashchange',()=>{
+    void consumeLink().catch(()=>render('login','リンクの確認に失敗しました。'))
+  })
+  if (await consumeLink()) return
+  const recoveryUser = sessionStorage.getItem(recoveryKey)
+  if (recoveryUser && (await client.auth.getSession()).data.session?.user.id===recoveryUser) render('recover')
+  else await route()
+}
