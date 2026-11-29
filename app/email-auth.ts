@@ -67,6 +67,7 @@ export async function mountEmailAuth(
   main.append(section)
   let screen: Screen = 'login'
   let pending = false
+  let signingOut = false
   function render(next: Screen, message = '', unverified = false) {
     screen = next
     const form = forms[next]
@@ -99,11 +100,17 @@ export async function mountEmailAuth(
     else render('login','メールアドレスの確認を完了してください。')
   }
   async function logout(global = false) {
-    const {error} = await client.auth.signOut({scope:global?'global':'local'})
-    if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
-    sessionStorage.removeItem(recoveryKey)
-    clearGoogleAttempt()
-    return true
+    if (signingOut) return false
+    signingOut = true
+    try {
+      const {error} = await client.auth.signOut({scope:global?'global':'local'})
+      if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
+      sessionStorage.removeItem(recoveryKey)
+      clearGoogleAttempt()
+      return true
+    } finally {
+      signingOut = false
+    }
   }
   section.addEventListener('click',event=>{
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button')
@@ -210,9 +217,8 @@ export async function mountEmailAuth(
     void route('Googleログインをキャンセルしました。')
   })
   client.auth.onAuthStateChange(event=>{
-    if (event==='SIGNED_OUT') {
+    if (event==='SIGNED_OUT' && !signingOut && ['onboarding','home','recover','suspended','withdrawn'].includes(screen)) {
       sessionStorage.removeItem(recoveryKey)
-      clearGoogleAttempt()
       render('login')
     }
   })
