@@ -43,8 +43,6 @@ const notices = '<footer><details><summary>利用規約</summary>開発環境で
 
 export async function mountEmailAuth(endpoint: URL, publishableKey: string, main: HTMLElement) {
   const callback = new URL(location.pathname,location.origin).toString()
-  const fragment = new URLSearchParams(location.hash.slice(1))
-  if (fragment.has('token_hash') || fragment.has('error')) history.replaceState(null,'',location.pathname)
   const client = createClient(endpoint.origin,publishableKey,{
     auth:{flowType:'pkce',detectSessionInUrl:false,storageKey:storeKey},
   })
@@ -151,23 +149,31 @@ export async function mountEmailAuth(endpoint: URL, publishableKey: string, main
     }
   }
 
-  const type = fragment.get('type')
-  const hash = fragment.get('token_hash')
-  if (hash && (type==='signup'||type==='recovery')) {
-    const {data,error}=await client.auth.verifyOtp({token_hash:hash,type})
-    if (error) {render('login','リンクが無効か、期限切れです。新しいメールをお取り寄せください。'); return}
-    if (type==='recovery' && data.user) {
-      sessionStorage.setItem(recoveryKey,data.user.id)
-      render('recover')
-      return
+  async function consumeLink() {
+    const fragment = new URLSearchParams(location.hash.slice(1))
+    if (!fragment.has('token_hash') && !fragment.has('error')) return false
+    history.replaceState(null,'',location.pathname)
+    const type = fragment.get('type')
+    const hash = fragment.get('token_hash')
+    if (hash && (type==='signup'||type==='recovery')) {
+      const {data,error}=await client.auth.verifyOtp({token_hash:hash,type})
+      if (error) render('login','リンクが無効か、期限切れです。新しいメールをお取り寄せください。')
+      else if (type==='recovery' && data.user) {
+        sessionStorage.setItem(recoveryKey,data.user.id)
+        render('recover')
+      } else {
+        sessionStorage.removeItem(recoveryKey)
+        await route('メールアドレスを確認しました。')
+      }
+    } else {
+      render('login','リンクが無効か、期限切れです。')
     }
-    sessionStorage.removeItem(recoveryKey)
-    await route('メールアドレスを確認しました。')
-    return
+    return true
   }
-  if (fragment.has('error') || fragment.has('token_hash')) {
-    render('login','リンクが無効か、期限切れです。'); return
-  }
+  window.addEventListener('hashchange',()=>{
+    void consumeLink().catch(()=>render('login','リンクの確認に失敗しました。'))
+  })
+  if (await consumeLink()) return
   const recoveryUser = sessionStorage.getItem(recoveryKey)
   if (recoveryUser && (await client.auth.getSession()).data.session?.user.id===recoveryUser) render('recover')
   else await route()
