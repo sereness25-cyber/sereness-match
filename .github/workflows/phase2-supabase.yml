@@ -60,12 +60,6 @@ jobs:
           fi
           supabase migration list --local
           node supabase/tests/verification-integration.mjs
-      - name: Apply onboarding after all Phase 2 migrations
-        if: matrix.migration-path == 'forward'
-        run: |
-          mv "$RUNNER_TEMP/20261129050000_email_onboarding.sql" supabase/migrations/
-          supabase migration up --local
-          supabase migration list --local
       - name: Verify connected browser and public-only bundle
         if: matrix.migration-path == 'clean'
         run: |
@@ -84,6 +78,12 @@ jobs:
             exit 1
           fi
           grep -q '公開用のVite環境変数だけを指定してください' /tmp/sereness-key-guard.log
+      - name: Apply onboarding after all Phase 2 migrations
+        if: matrix.migration-path == 'forward'
+        run: |
+          mv "$RUNNER_TEMP/20261129050000_email_onboarding.sql" supabase/migrations/
+          supabase migration up --local
+          supabase migration list --local
       - name: Stop disposable project
         if: always()
         run: |
