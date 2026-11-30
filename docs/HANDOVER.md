@@ -78,3 +78,7 @@ PR #6に統合基本仕様の整理版と [Phase 2最初の検証計画](PHASE2_
 ## SMS認証廃止
 
 2026-11-29。PR #16は未統合でクローズ。開発ブランチ codex/phase-3-e-sms-auth は参考用。現行メール確認、年齢・本人確認、既存DBを維持。Google・Appleの実接続は引き継ぎ、LINEは準備中。Phase 3-Fは個別承認待ち。
+
+## Phase 3-F
+
+PR #17統合 293aef15cca586f4cdff55e29558210dae0ba8a9 を基点とする。ブランチ codex/phase-3-f-account-linking。認証状態・パスワード・セッションを追加。未実装要件と有効化条件は [連携設定手順](ACCOUNT_LINKING_SETUP.md) に記録。既存PRは未変更。

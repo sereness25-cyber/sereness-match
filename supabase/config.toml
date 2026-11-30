@@ -23,10 +23,13 @@ site_url = "http://127.0.0.1:5174"
 additional_redirect_urls = ["http://localhost:5174"]
 enable_signup = true
 minimum_password_length = 12
+enable_manual_linking = false
 
 [auth.email]
 enable_signup = true
 enable_confirmations = true
+double_confirm_changes = true
+require_current_password = true
 max_frequency = "1s"
 
 [auth.rate_limit]
@@ -39,6 +42,11 @@ content_path = "./supabase/templates/confirmation.html"
 [auth.email.template.recovery]
 subject = "Sereness Match パスワード再設定"
 content_path = "./supabase/templates/recovery.html"
+
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Sereness Match パスワード変更のお知らせ"
+content_path = "./supabase/templates/password-changed.html"
 
 [auth.sms]
 enabled = false

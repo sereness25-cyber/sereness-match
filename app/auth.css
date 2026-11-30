@@ -8,3 +8,4 @@
 .auth-card .google-signin img{width:18px;height:auto;flex:none}.auth-card .google-signin:disabled{opacity:.6}
 .auth-card .apple-signin{display:grid;place-items:center;width:min(100%,320px);margin-inline:auto;min-height:44px;padding:0;border:0;background:#000;border-radius:6px}
 .auth-card .apple-signin img{display:block;width:100%;height:auto}.auth-card .apple-signin:disabled{opacity:.6}
+.auth-methods{display:grid;grid-template-columns:1fr auto;gap:.55rem .75rem}.auth-methods dd{margin:0;color:#675448}

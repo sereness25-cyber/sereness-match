@@ -74,3 +74,7 @@ GoTrue固定版のソースとLINE公式Discovery・Web署名仕様を照合。C
 ## SMS認証廃止の回帰確認
 
 ローカルSupabaseの設定APIでPhone Auth無効、ブラウザで電話番号ログインボタンの不在とLINE準備中を検証する。メール確認・再設定、Google・Apple模擬認証と既存CIを維持する。外部環境のPhone Auth設定は未確認。
+
+## Phase 3-F
+
+Mailpit・実ローカルAuth・複数セッションで現在パスワード、直接連携・同時解除の拒否、変更通知、更新トークン、残存アクセスJWT、既存認証とデータアクセスを検証する。Google・Appleは既存の模擬フローのみ。
