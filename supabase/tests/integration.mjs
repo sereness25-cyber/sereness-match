@@ -124,6 +124,8 @@ if (migration) {
   assert.equal((await access(bob,'?photo='+id)).status,404)
   assert.equal(resultRows(await bob.client.rpc('read_member_profile',{target:alice.id}),'blocked profile'),null)
   resultRows(await bob.client.rpc('unblock_member',{p_target:alice.id}),'unblock profile owner')
+  assert.equal((await put('?replace='+id,image.subarray(0,30))).status,415)
+  assert.deepEqual(await (await access(alice)).json(),[id])
   const changed=await put('?replace='+id)
   assert.equal(changed.status,201)
   const replacement=(await changed.json()).id
@@ -135,7 +137,9 @@ if (migration) {
   assert.deepEqual(await (await access(alice)).json(),[second,replacement])
   assert.equal((await access(alice,'?photo='+second,'DELETE')).status,200)
   assert.deepEqual(await (await access(alice)).json(),[replacement])
-  for(let i=0;i<5;i++) assert.equal((await put()).status,201)
+  for(let i=0;i<4;i++) assert.equal((await put()).status,201)
+  const photoRace=await Promise.all([put(),put()])
+  assert.deepEqual(photoRace.map(result=>result.status).sort(),[201,404])
   assert.equal((await put()).status,404)
   assert.equal((await (await access(alice)).json()).length,6)
 }
