@@ -18,7 +18,7 @@ class RequestError extends Error {
   }
 }
 
-async function readBody(request, limit) {
+export async function readBody(request, limit) {
   if (!request.body || Number(request.headers.get('content-length')) > limit) throw new RequestError(413)
   const reader = request.body.getReader()
   const chunks = []

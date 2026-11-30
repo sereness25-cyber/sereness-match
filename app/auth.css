@@ -9,3 +9,13 @@
 .auth-card .apple-signin{display:grid;place-items:center;width:min(100%,320px);margin-inline:auto;min-height:44px;padding:0;border:0;background:#000;border-radius:6px}
 .auth-card .apple-signin img{display:block;width:100%;height:auto}.auth-card .apple-signin:disabled{opacity:.6}
 .auth-methods{display:grid;grid-template-columns:1fr auto;gap:.55rem .75rem}.auth-methods dd{margin:0;color:#675448}
+.profile-field { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:.65rem; margin:.7rem 0; }
+.profile-field .auth-check { font-size:.8rem; }
+.profile-placeholder { display:grid; place-items:center; min-height:8rem; color:#685443; background:#f4e8dc; border-radius:.75rem; }
+.profile-list { display:grid; gap:.6rem; padding:0; list-style:none; }
+.profile-bio { white-space:pre-wrap; overflow-wrap:anywhere; }
+.profile-photo-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.8rem; }
+.profile-photo-grid figure { margin:0; }
+.profile-photo-grid img { width:100%; aspect-ratio:4/5; object-fit:cover; border-radius:.75rem; }
+.auth-card progress { width:100%; accent-color:#815b3e; }
+.auth-card textarea { width:100%; min-height:7rem; box-sizing:border-box; font:inherit; }

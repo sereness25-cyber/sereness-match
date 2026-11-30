@@ -3,17 +3,21 @@ import './auth.css'
 import googleLogo from './google-g.png'
 import appleButton from './apple-signin.png'
 import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallback, type OAuthProvider } from './oauth-auth'
+import { memberProfile, profileDetail, profileDirectory, profileDraft, profileEditor, type MemberProfile } from './member-profile'
+import { mountProfilePhotos } from './profile-photos'
 
 const termsVersion = 'local-v1'
 const recoveryKey = 'sereness-auth-recovery'
 const storeKey = 'sereness-email-auth'
 type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn' |
-  'mypage' | 'security' | 'changePassword'
+  'mypage' | 'security' | 'changePassword' | 'profileEdit' | 'profileOwn' | 'profilePreview' | 'profilePeer' | 'profileBrowse'
 const labels: Record<Screen,string> = {
   login:'ログイン', register:'無料会員登録', forgot:'パスワードを忘れた方', resend:'確認メールを再送',
   recover:'パスワード再設定', onboarding:'初回プロフィール登録', home:'ホーム',
   suspended:'利用停止中', withdrawn:'退会済みのアカウント',
   mypage:'マイページ', security:'アカウント・セキュリティ', changePassword:'パスワード変更',
+  profileEdit:'プロフィール編集', profileOwn:'自分のプロフィール', profilePreview:'相手からの見え方',
+  profilePeer:'プロフィール詳細', profileBrowse:'公開プロフィール',
 }
 const password = (label: string, name = 'password', fresh = false) =>
   '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
@@ -38,7 +42,8 @@ const forms: Partial<Record<Screen,string>> = {
     '<label>居住地域（都道府県）<input name="prefecture" required maxlength="30" autocomplete="address-level1"></label>'+
     select('利用目的','purpose',{dating:'恋活',marriage:'婚活',remarriage:'再婚活'})+
     select('婚姻歴','history',{never:'なし',divorced:'離婚',widowed:'死別',undisclosed:'回答しない'})+
-    '<label class="auth-check"><input required type="checkbox" name="eligible">18歳以上で、高校生ではありません</label>'+consents,
+    '<label class="auth-check"><input required type="checkbox" name="eligible">18歳以上で、高校生ではありません</label>'+
+    '<label class="auth-check"><input required type="checkbox" name="single">現在独身です</label>'+consents,
 }
 const submit: Partial<Record<Screen,string>> = {register:'確認メールを送る',forgot:'再設定メールを送る',
   resend:'確認メールを再送する',recover:'パスワードを更新する',onboarding:'プロフィールを登録する',
@@ -75,6 +80,20 @@ export async function mountEmailAuth(
   let screen: Screen = 'login'
   let pending = false
   let signingOut = false
+  let profile: MemberProfile|null = null
+  let profileList = ''
+  let dirty = false
+  let unmountPhotos: (()=>void)|undefined
+  const photoPanel = '<div data-profile-photos>'+ (import.meta.env.DEV ? '' :
+    '<p class="profile-placeholder">写真表示は開発環境で確認できます。</p>')+'</div>'
+  const profileScreens = new Set<Screen>(['profileEdit','profileOwn','profilePreview','profilePeer','profileBrowse'])
+  const confirmUnload = (event: BeforeUnloadEvent) => event.preventDefault()
+  function markDirty(value:boolean) {
+    dirty=value
+    if(value) window.addEventListener('beforeunload',confirmUnload)
+    else window.removeEventListener('beforeunload',confirmUnload)
+  }
+  section.addEventListener('input',()=>{if(screen==='profileEdit') markDirty(true)})
   let security: {hasPassword:boolean;emailPending:boolean;emailConfirmed:boolean;providers:Set<string>}|undefined
   const passwordReady = () => Boolean(security?.hasPassword && security.emailConfirmed)
   const exitButton = '<button type="button" class="auth-secondary" data-action="logout">ログアウト</button>'
@@ -99,6 +118,8 @@ export async function mountEmailAuth(
       '<button type="button" data-action="logout-all">すべての端末からログアウト</button>'+nav('mypage')+'</nav>'
   }
   function render(next: Screen, message = '', unverified = false) {
+    unmountPhotos?.()
+    unmountPhotos=undefined
     screen = next
     const form = forms[next]
     const routes = next==='login'
@@ -116,16 +137,43 @@ export async function mountEmailAuth(
       '<p class="auth-feedback" aria-live="polite"></p>'+
       (form ? '<form>'+form+'<button type="submit">'+(submit[next] ?? labels[next])+'</button></form>' : '')+
       (next==='home' ? '<p>'+(unverified ? '年齢確認が完了するまで、交流機能は利用できません。' : 'ログイン済みです。')+'</p>'+
-        '<nav>'+nav('mypage')+'</nav>' : '')+
-      (next==='mypage' ? '<nav>'+nav('security')+nav('home')+'</nav>' : '')+
+        '<nav>'+nav('profileBrowse')+nav('mypage')+'</nav>' : '')+
+      (next==='mypage' ? '<nav>'+nav('profileOwn')+nav('profileEdit')+nav('security')+nav('home')+'</nav>' : '')+
+      (next==='profileBrowse' ? '<ul class="profile-list">'+(profileList||'<li>公開プロフィールはありません。</li>')+'</ul><nav>'+nav('home')+'</nav>' : '')+
+      (next==='profileEdit' && profile ? profileEditor(profile).replace('<form data-profile-editor>',photoPanel+'<form data-profile-editor>')+
+        '<nav>'+nav('profilePreview')+nav('mypage')+'</nav>' : '')+
+      ((next==='profilePreview'||next==='profileOwn'||next==='profilePeer') ?
+        (next==='profilePreview' && profile?.visibility==='private' ? '<p>非公開のため現在は他の会員に表示されません。</p>' : '')+
+        (profile?photoPanel+profileDetail(profile):'<p>このプロフィールは閲覧できません。</p>')+'<nav>'+
+        (next==='profilePeer'?nav('profileBrowse'):nav('profileEdit')+nav('mypage'))+'</nav>' : '')+
       (next==='security' ? securityPanel() : '')+
       (['home','onboarding','recover','suspended','withdrawn'].includes(next)
         ? exitButton : '')+routes+notices
+    const photos=section.querySelector<HTMLElement>('[data-profile-photos]')
+    if(import.meta.env.DEV && photos && profile) {
+      unmountPhotos=mountProfilePhotos(photos,client,profile.user_id,next==='profileEdit',next==='profilePreview')
+    }
     feedback(message)
   }
   function feedback(text: string) {
     const el = section.querySelector('.auth-feedback')
     if (el) el.textContent = text
+  }
+  async function openProfile(next:Screen,target?:string) {
+    pending=true
+    try {
+      const {data:{session}}=await client.auth.getSession()
+      if (!session) { render('login'); return }
+      if (next==='profileBrowse') profileList=await profileDirectory(client,session.user.id)
+      else profile=await memberProfile(client,target??session.user.id,next==='profilePreview')
+      if ((await client.auth.getSession()).data.session?.access_token!==session.access_token) return
+      if ((next==='profileEdit'||next==='profileOwn') && !profile) {
+        await route('プロフィールを確認できませんでした。','mypage')
+        return
+      }
+      render(next)
+    } catch { feedback('プロフィールを読み込めませんでした。') }
+    finally { pending=false }
   }
   async function route(message = '', destination: 'home'|'mypage'|'security' = 'home') {
     const {data:{session}} = await client.auth.getSession()
@@ -154,6 +202,9 @@ export async function mountEmailAuth(
       if (error) { feedback('ログアウトできませんでした。もう一度お試しください。'); return false }
       sessionStorage.removeItem(recoveryKey)
       security = undefined
+      profile = null
+      profileList = ''
+      markDirty(false)
       clearOAuthAttempt()
       void client.realtime.disconnect()
       return true
@@ -165,7 +216,11 @@ export async function mountEmailAuth(
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button')
     if (!button || pending) return
     const next = button.dataset.screen as Screen|undefined
-    if (next==='security' || next==='home' || next==='mypage') void route('',next)
+    if (dirty && next && !window.confirm('未保存の変更を破棄しますか？')) return
+    if (next) markDirty(false)
+    if (button.dataset.profilePeer) void openProfile('profilePeer',button.dataset.profilePeer)
+    else if (next && profileScreens.has(next)) void openProfile(next)
+    else if (next==='security' || next==='home' || next==='mypage') void route('',next)
     else if (next==='changePassword') { if (screen==='security' && passwordReady()) render(next) }
     else if (next) render(next)
     if (button.dataset.action==='show') {
@@ -203,6 +258,18 @@ export async function mountEmailAuth(
     })
   })
   async function perform(form: FormData) {
+    if(screen==='profileEdit' && profile?.revision!==undefined) {
+      const {data,error}=await client.rpc('save_member_profile',{expected_revision:profile.revision,draft:profileDraft(form)})
+      if(error) {
+        feedback(error.code==='40001'?'別の操作で更新されています。入力を控え、再度編集画面を開いてください。':
+          '保存できませんでした。入力内容と通信状態をご確認ください。')
+        return
+      }
+      profile=data as MemberProfile
+      markDirty(false)
+      if(screen==='profileEdit') render('profileEdit','プロフィールを保存しました。')
+      return
+    }
     const value = (name: string) => String(form.get(name) ?? '')
     const address=value('email').trim()
     const pw=value('password')
@@ -235,7 +302,7 @@ export async function mountEmailAuth(
       const {error}=await client.rpc('complete_onboarding',{
         p_nickname:value('nickname'),p_birth_date:value('birthday'),p_gender:value('gender'),
         p_preferred_gender:value('preferred'),p_prefecture:value('prefecture'),p_purpose:value('purpose'),
-        p_marital_history:value('history'),p_not_high_school:form.has('eligible'),
+        p_marital_history:value('history'),p_not_high_school:form.has('eligible'),p_single:form.has('single'),
         p_terms_version:form.has('terms')?termsVersion:null,p_privacy_version:form.has('privacy')?termsVersion:null,
       })
       if (error) {
@@ -271,6 +338,15 @@ export async function mountEmailAuth(
   })
   window.addEventListener('pageshow', event=>{
     if (!event.persisted) return
+    if (profileScreens.has(screen)) {
+      unmountPhotos?.()
+      profile=null
+      profileList=''
+      markDirty(false)
+      section.replaceChildren()
+      void route()
+      return
+    }
     const provider = clearOAuthAttempt()
     if (provider) {
       pending = false
@@ -283,9 +359,13 @@ export async function mountEmailAuth(
     }
   })
   client.auth.onAuthStateChange(event=>{
-    if (event==='SIGNED_OUT' && !signingOut && ['onboarding','home','mypage','recover','suspended','withdrawn','security','changePassword'].includes(screen)) {
+    if (event==='SIGNED_OUT' && !signingOut && (profileScreens.has(screen) ||
+      ['onboarding','home','mypage','recover','suspended','withdrawn','security','changePassword'].includes(screen))) {
       sessionStorage.removeItem(recoveryKey)
       security = undefined
+      profile = null
+      profileList = ''
+      markDirty(false)
       void client.realtime.disconnect()
       render('login')
     }

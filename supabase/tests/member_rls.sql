@@ -30,13 +30,20 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', current_setting('test.alice'), true);
 do $$ declare affected int; begin
-  update public.profiles set bio='SQL test edit' where user_id=auth.uid();
-  get diagnostics affected = row_count;
+  if to_regprocedure('public.save_member_profile(integer,jsonb)') is not null then
+    perform public.save_member_profile(0,'{"nickname":"Alice","prefecture":"Tokyo","bio":"SQL test edit","visibility":"private","details":{},"public_fields":[]}');
+    affected:=1;
+  else
+    update public.profiles set bio='SQL test edit' where user_id=auth.uid();
+    get diagnostics affected = row_count;
+  end if;
   if affected <> 1 or not exists (select 1 from public.profiles where user_id=auth.uid() and bio='SQL test edit') then
     raise exception 'owner edit failed';
   end if;
-  update public.profiles set bio='forbidden' where user_id=current_setting('test.bob')::uuid;
-  if found then raise exception 'other profile edited'; end if;
+  begin
+    update public.profiles set bio='forbidden' where user_id=current_setting('test.bob')::uuid;
+    if found then raise exception 'other profile edited'; end if;
+  exception when insufficient_privilege then null; end;
   if (select count(*) from public.profiles) <> 2 then raise exception 'search visibility incorrect'; end if;
   if (select count(*) from public.account_private) <> 1
     or exists (select 1 from public.account_private where user_id<>auth.uid())
@@ -71,8 +78,12 @@ do $$ begin
   if not exists (select 1 from public.accounts where id=auth.uid() and age_verified_at is null) then
     raise exception 'age fixture incorrect';
   end if;
-  update public.profiles set bio='age review pending' where user_id=auth.uid();
-  if not found then raise exception 'age-pending member cannot edit profile'; end if;
+  if to_regprocedure('public.save_member_profile(integer,jsonb)') is not null then
+    perform public.save_member_profile(0,'{"nickname":"Unverified","prefecture":"Tokyo","bio":"age review pending","visibility":"private","details":{},"public_fields":[]}');
+  else
+    update public.profiles set bio='age review pending' where user_id=auth.uid();
+    if not found then raise exception 'age-pending member cannot edit profile'; end if;
+  end if;
   begin
     update public.verification_requests set status='approved' where user_id=auth.uid();
     raise exception 'member self approved';
@@ -84,8 +95,10 @@ do $$ begin
   if exists(select 1 from public.profiles) or exists(select 1 from public.accounts) then
     raise exception 'suspended member can read protected data';
   end if;
-  update public.profiles set bio='forbidden' where user_id=auth.uid();
-  if found then raise exception 'suspended member can edit profile'; end if;
+  begin
+    update public.profiles set bio='forbidden' where user_id=auth.uid();
+    if found then raise exception 'suspended member can edit profile'; end if;
+  exception when insufficient_privilege then null; end;
 end $$;
 
 select set_config('request.jwt.claim.sub',current_setting('test.admin'),true);

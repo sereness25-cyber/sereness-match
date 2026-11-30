@@ -15,6 +15,9 @@ export default defineConfig(({ mode }) => {
     root: 'app',
     base: './',
     resolve: { preserveSymlinks: true },
+    server: process.env.SERENESS_PROFILE_PHOTO_PROXY === 'true' ? {
+      proxy: { '/api/profile-photos':'http://127.0.0.1:5183' },
+    } : undefined,
     plugins: online ? [{
       name: 'sereness-online-entry',
       transformIndexHtml: {
