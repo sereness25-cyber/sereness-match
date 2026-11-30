@@ -1,5 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+const prefectures = '北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県'.split(' ')
+export const signupChoices: Record<'gender'|'preferred_gender'|'purpose'|'marital_history',Record<string,string>> = {
+  gender:{male:'男性',female:'女性',other:'その他',undisclosed:'回答しない'},
+  preferred_gender:{male:'男性',female:'女性',any:'指定しない'},
+  purpose:{dating:'恋活',marriage:'婚活',remarriage:'再婚活'},
+  marital_history:{never:'なし',divorced:'離婚',widowed:'死別',undisclosed:'回答しない'},
+}
+export const prefectureField = (value:unknown='') =>
+  '<label>居住地域（都道府県）<input name="prefecture" required list="profile-prefectures" maxlength="30" '+
+  'autocomplete="address-level1" value="'+escapeProfile(value)+'"></label><datalist id="profile-prefectures">'+
+  prefectures.map(region=>'<option value="'+region+'"></option>').join('')+'</datalist>'
+
 const fields = [
   ['hometown','出身地','text',30],
   ['height','身長','number',250],
@@ -40,6 +52,7 @@ export interface MemberProfile {
   visibility?:'public'|'private'
   revision?:number
   completion?:number
+  has_photo?:boolean
   public_fields?:string[]
   details:Record<string,Detail>
   signup?:{gender:string;preferred_gender:string;purpose:string;marital_history:string}
@@ -64,14 +77,23 @@ const detailInput = ([key,label,type,limit]:typeof fields[number], profile:Membe
     '"'+checked(profile.public_fields?.includes(key)===true)+'>相手に表示する</label></div>'
 }
 
-export function profileEditor(profile:MemberProfile) {
+export function completionPanel(profile:MemberProfile) {
+  const missing=sections.filter(([,from,to])=>fields.slice(from,to).some(([key])=>!(key in profile.details)) ||
+    (from===20 && !profile.bio))
   return '<p>プロフィール完成度 <strong>'+profile.completion+'%</strong></p>'+
-    '<progress max="100" value="'+profile.completion+'"></progress>'+
+    '<progress aria-label="プロフィール完成度" max="100" value="'+profile.completion+'"></progress>'+
+    (missing.length || !profile.has_photo ? '<p>任意の入力'+
+      (!profile.has_photo?' <a href="#profile-photos" data-open-profile-category>写真</a>':'')+
+      missing.map(([label,from])=>' <a href="#profile-section-'+from+'" data-open-profile-category>'+label+'</a>').join('')+'</p>':'')
+}
+
+export function profileEditor(profile:MemberProfile,photoPanel:string) {
+  return '<div data-profile-completion>'+completionPanel(profile)+'</div>'+photoPanel+
     '<form data-profile-editor><label>プロフィールの公開範囲<select name="visibility">'+
     options(profile.visibility,{private:'非公開',public:'会員に公開'})+'</select></label>'+
-    sections.map(([title,from,to])=>'<details'+(from===0?' open':'')+'><summary>'+title+'</summary>'+
+    sections.map(([title,from,to])=>'<details id="profile-section-'+from+'"'+(from===0?' open':'')+'><summary>'+title+'</summary>'+
       (from===0?'<label>ニックネーム<input name="nickname" required maxlength="30" value="'+escaped(profile.nickname)+'"></label>'+
-        '<label>居住地域（都道府県）<input name="prefecture" required maxlength="30" value="'+escaped(profile.prefecture)+'"></label>':'')+
+        prefectureField(profile.prefecture):'')+
       fields.slice(from,to).map(field=>detailInput(field,profile)).join('')+
       (from===20?'<label>自己紹介文<textarea name="bio" maxlength="500">'+escaped(profile.bio)+'</textarea></label>':'')+
       '</details>').join('')+
@@ -96,10 +118,16 @@ export function profileDetail(profile:MemberProfile) {
   const facts=fields.flatMap(([key,label])=>key in profile.details ?
     ['<dt>'+label+'</dt><dd>'+escaped(typeof profile.details[key]==='boolean' ?
       profile.details[key]?'あり':'なし' :profile.details[key])+'</dd>']:[])
+  const initial=profile.signup ? ([
+    ['gender','性別'],['preferred_gender','希望するお相手の性別'],['purpose','利用目的'],['marital_history','婚姻歴'],
+  ] as const).flatMap(([key,label])=>{
+    const choice=signupChoices[key][profile.signup?.[key]??'']
+    return choice?['<dt>'+label+'</dt><dd>'+choice+'</dd>']:[]
+  }) : []
   return '<h3>'+escaped(profile.nickname)+'</h3>'+
     '<p>'+[profile.age===null?'':profile.age+'歳',escaped(profile.prefecture),profile.identity_verified?'本人確認済み':''].filter(Boolean).join(' · ')+'</p>'+
     (profile.bio?'<p class="profile-bio">'+escaped(profile.bio)+'</p>':'')+
-    (facts.length?'<dl class="auth-methods">'+facts.join('')+'</dl>':'')
+    (facts.length || initial.length?'<dl class="auth-methods">'+[...facts,...initial].join('')+'</dl>':'')
 }
 
 export async function profileDirectory(client:SupabaseClient,ownId:string) {

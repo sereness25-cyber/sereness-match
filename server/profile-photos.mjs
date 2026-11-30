@@ -63,6 +63,7 @@ export function createProfilePhotoHandler({url,publishableKey,serviceKey}) {
         return json({})
       }
       if(request.method!=='POST') throw new PhotoError(405)
+      requireData(await call('list',{target:user.id}))
       const format=formats.get(request.headers.get('content-type'))
       if(!format) throw new PhotoError(415)
       const input=await readBody(request,5*1024*1024)

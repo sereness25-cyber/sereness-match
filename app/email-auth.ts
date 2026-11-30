@@ -3,7 +3,7 @@ import './auth.css'
 import googleLogo from './google-g.png'
 import appleButton from './apple-signin.png'
 import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallback, type OAuthProvider } from './oauth-auth'
-import { memberProfile, profileDetail, profileDirectory, profileDraft, profileEditor, type MemberProfile } from './member-profile'
+import { completionPanel, memberProfile, prefectureField, profileDetail, profileDirectory, profileDraft, profileEditor, signupChoices, type MemberProfile } from './member-profile'
 import { mountProfilePhotos } from './profile-photos'
 
 const termsVersion = 'local-v1'
@@ -37,11 +37,11 @@ const forms: Partial<Record<Screen,string>> = {
   changePassword:password('現在のパスワード','current')+password('新しいパスワード','password',true)+password('パスワード確認','confirm',true),
   onboarding:'<label>ニックネーム<input name="nickname" required maxlength="30"></label>'+
     '<label>生年月日<input name="birthday" type="date" autocomplete="bday" required></label>'+
-    select('性別','gender',{male:'男性',female:'女性',other:'その他',undisclosed:'回答しない'})+
-    select('希望するお相手の性別','preferred',{male:'男性',female:'女性',any:'指定しない'})+
-    '<label>居住地域（都道府県）<input name="prefecture" required maxlength="30" autocomplete="address-level1"></label>'+
-    select('利用目的','purpose',{dating:'恋活',marriage:'婚活',remarriage:'再婚活'})+
-    select('婚姻歴','history',{never:'なし',divorced:'離婚',widowed:'死別',undisclosed:'回答しない'})+
+    select('性別','gender',signupChoices.gender)+
+    select('希望するお相手の性別','preferred',signupChoices.preferred_gender)+
+    prefectureField()+
+    select('利用目的','purpose',signupChoices.purpose)+
+    select('婚姻歴','history',signupChoices.marital_history)+
     '<label class="auth-check"><input required type="checkbox" name="eligible">18歳以上で、高校生ではありません</label>'+
     '<label class="auth-check"><input required type="checkbox" name="single">現在独身です</label>'+consents,
 }
@@ -84,7 +84,7 @@ export async function mountEmailAuth(
   let profileList = ''
   let dirty = false
   let unmountPhotos: (()=>void)|undefined
-  const photoPanel = '<div data-profile-photos>'+ (import.meta.env.DEV ? '' :
+  const photoPanel = '<div id="profile-photos" data-profile-photos>'+ (import.meta.env.DEV ? '' :
     '<p class="profile-placeholder">写真表示は開発環境で確認できます。</p>')+'</div>'
   const profileScreens = new Set<Screen>(['profileEdit','profileOwn','profilePreview','profilePeer','profileBrowse'])
   const confirmUnload = (event: BeforeUnloadEvent) => event.preventDefault()
@@ -140,7 +140,7 @@ export async function mountEmailAuth(
         '<nav>'+nav('profileBrowse')+nav('mypage')+'</nav>' : '')+
       (next==='mypage' ? '<nav>'+nav('profileOwn')+nav('profileEdit')+nav('security')+nav('home')+'</nav>' : '')+
       (next==='profileBrowse' ? '<ul class="profile-list">'+(profileList||'<li>公開プロフィールはありません。</li>')+'</ul><nav>'+nav('home')+'</nav>' : '')+
-      (next==='profileEdit' && profile ? profileEditor(profile).replace('<form data-profile-editor>',photoPanel+'<form data-profile-editor>')+
+      (next==='profileEdit' && profile ? profileEditor(profile,photoPanel)+
         '<nav>'+nav('profilePreview')+nav('mypage')+'</nav>' : '')+
       ((next==='profilePreview'||next==='profileOwn'||next==='profilePeer') ?
         (next==='profilePreview' && profile?.visibility==='private' ? '<p>非公開のため現在は他の会員に表示されません。</p>' : '')+
@@ -151,7 +151,13 @@ export async function mountEmailAuth(
         ? exitButton : '')+routes+notices
     const photos=section.querySelector<HTMLElement>('[data-profile-photos]')
     if(import.meta.env.DEV && photos && profile) {
-      unmountPhotos=mountProfilePhotos(photos,client,profile.user_id,next==='profileEdit',next==='profilePreview')
+      const target=profile.user_id
+      unmountPhotos=mountProfilePhotos(photos,client,target,next==='profileEdit',next==='profilePreview',()=>{
+        void memberProfile(client,target).then(updated=>{
+          const panel=section.querySelector('[data-profile-completion]')
+          if (updated && panel && profile?.user_id===target) panel.innerHTML=completionPanel(updated)
+        }).catch(()=>{})
+      })
     }
     feedback(message)
   }
@@ -213,6 +219,15 @@ export async function mountEmailAuth(
     }
   }
   section.addEventListener('click',event=>{
+    const category=(event.target as HTMLElement).closest<HTMLAnchorElement>('[data-open-profile-category]')
+    if(category) {
+      event.preventDefault()
+      const destination=section.querySelector<HTMLElement>(category.hash)
+      if(destination instanceof HTMLDetailsElement) destination.open=true
+      destination?.scrollIntoView()
+      destination?.querySelector<HTMLElement>('summary,input,button')?.focus()
+      return
+    }
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button')
     if (!button || pending) return
     const next = button.dataset.screen as Screen|undefined

@@ -17,6 +17,11 @@ alter table public.profile_photos enable row level security;
 revoke all on public.profile_photos from public,anon,authenticated;
 create index profile_photos_owner_idx on public.profile_photos(user_id,state);
 
+create or replace function member_private.profile_has_photo(member uuid) returns boolean
+language sql stable set search_path='' as $$
+  select exists(select 1 from public.profile_photos where user_id=member and state='ready');
+$$;
+
 create function public.profile_photo_action(actor uuid, action text, photo uuid default null,
   target uuid default null, photo_order uuid[] default null, replace_photo uuid default null,
   expected_order uuid[] default null, peer_view boolean default false)

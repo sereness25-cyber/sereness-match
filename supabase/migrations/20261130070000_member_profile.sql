@@ -19,6 +19,11 @@ returns boolean language sql immutable set search_path='' as $$
     and value !~* '(https?://|www\\.|[[:alnum:]_.+-]+@[[:alnum:].-]+\\.[[:alpha:]]{2,})';
 $$;
 
+create function member_private.valid_profile_prefecture(value text) returns boolean
+language sql immutable set search_path='' as $$
+  select coalesce(btrim(value)=any(array['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県','Tokyo']),false);
+$$;
+
 create function public.complete_onboarding(p_nickname text,p_birth_date date,p_gender text,
   p_preferred_gender text,p_prefecture text,p_purpose text,p_marital_history text,
   p_not_high_school boolean,p_terms_version text,p_privacy_version text,p_single boolean default false)
@@ -28,7 +33,7 @@ begin
   if auth.uid() is null then raise exception 'authentication required' using errcode='42501'; end if;
   if p_single is distinct from true
     or not member_private.valid_profile_text(p_nickname,30)
-    or not member_private.valid_profile_text(p_prefecture,30) then
+    or not member_private.valid_profile_prefecture(p_prefecture) then
     raise exception 'invalid profile or attestation' using errcode='22023';
   end if;
   result:=member_private.complete_onboarding(p_nickname,p_birth_date,p_gender,p_preferred_gender,p_prefecture,
@@ -43,6 +48,9 @@ create function member_private.profile_field_rules() returns jsonb
 language sql immutable set search_path='' as $$
   select '{"hometown":30,"height":"number","body_type":30,"occupation":50,"education":50,"income_range":30,"days_off":40,"drinking":40,"smoking":40,"living_with":40,"has_car":"boolean","has_children":40,"marriage_intention":70,"wants_children":70,"household_values":100,"meeting_preference":70,"personality":100,"hobbies":100,"interests":100,"lifestyle":100,"short_message":50}'::jsonb;
 $$;
+
+create function member_private.profile_has_photo(member uuid) returns boolean
+language sql stable set search_path='' as $$ select false $$;
 
 create function public.read_member_profile(target uuid, preview boolean default false)
 returns jsonb language plpgsql stable security definer set search_path='' as $$
@@ -62,8 +70,11 @@ begin
     'visibility',p.visibility,'revision',p.profile_revision,
     'public_fields',coalesce(d.profile_public_fields,'{}'),
     'completion',round(100.0 * ((case when length(trim(p.bio))>0 then 1 else 0 end)
+      + (case when member_private.profile_has_photo(p.user_id) then 1 else 0 end)
+      + (case when a.registration_completed then 7 else 0 end)
       + (select count(*) from jsonb_object_keys(coalesce(d.profile_details,'{}')))) /
-      (1+(select count(*) from jsonb_object_keys(member_private.profile_field_rules())))),
+      (9+(select count(*) from jsonb_object_keys(member_private.profile_field_rules())))),
+    'has_photo',member_private.profile_has_photo(p.user_id),
     'signup',case when not preview then jsonb_build_object('gender',d.signup_gender,
       'preferred_gender',d.preferred_gender,'purpose',d.relationship_purpose,'marital_history',d.marital_history) end
   ) else '{}'::jsonb end
@@ -100,7 +111,7 @@ begin
     or btrim(draft->>'nickname')=''
     or btrim(draft->>'prefecture')=''
     or not member_private.valid_profile_text(draft->>'nickname',30)
-    or not member_private.valid_profile_text(draft->>'prefecture',30)
+    or not member_private.valid_profile_prefecture(draft->>'prefecture')
     or not member_private.valid_profile_text(draft->>'bio',500,true) then
     raise exception 'invalid profile fields' using errcode='22023';
   end if;

@@ -102,6 +102,7 @@ if (migration) {
   assert.equal((await access(null)).status,401)
   assert.equal((await put('',image,'image/png')).status,415)
   assert.equal((await put('',image.subarray(0,30))).status,415)
+  assert.equal((await put('',Buffer.alloc(5*1024*1024+1))).status,413)
   assert.equal((await put('',image,'image/jpeg',suspended)).status,404)
   const created=await put()
   assert.equal(created.status,201)
@@ -116,6 +117,13 @@ if (migration) {
   const metadata=await sharp(Buffer.from(await ownImage.arrayBuffer())).metadata()
   assert.equal(metadata.format,'webp')
   assert.equal(metadata.exif,undefined)
+  execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
+    "update public.profile_photos set moderation_status='approved' where user_id='"+alice.id+"'"],{stdio:'ignore'})
+  assert.equal((await access(bob,'?photo='+id)).status,200)
+  resultRows(await bob.client.rpc('block_member',{p_target:alice.id}),'block profile owner')
+  assert.equal((await access(bob,'?photo='+id)).status,404)
+  assert.equal(resultRows(await bob.client.rpc('read_member_profile',{target:alice.id}),'blocked profile'),null)
+  resultRows(await bob.client.rpc('unblock_member',{p_target:alice.id}),'unblock profile owner')
   const changed=await put('?replace='+id)
   assert.equal(changed.status,201)
   const replacement=(await changed.json()).id
@@ -127,4 +135,7 @@ if (migration) {
   assert.deepEqual(await (await access(alice)).json(),[second,replacement])
   assert.equal((await access(alice,'?photo='+second,'DELETE')).status,200)
   assert.deepEqual(await (await access(alice)).json(),[replacement])
+  for(let i=0;i<5;i++) assert.equal((await put()).status,201)
+  assert.equal((await put()).status,404)
+  assert.equal((await (await access(alice)).json()).length,6)
 }

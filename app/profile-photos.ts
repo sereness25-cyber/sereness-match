@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-export function mountProfilePhotos(container:HTMLElement, client:SupabaseClient, target:string, editable:boolean, preview:boolean) {
+export function mountProfilePhotos(container:HTMLElement, client:SupabaseClient, target:string, editable:boolean, preview:boolean,
+  updated:()=>void) {
   const controller=new AbortController()
   const urls=new Set<string>()
   const request=async (params:Record<string,string>, method='GET', body?:BodyInit, mime?:string)=>{
@@ -87,7 +88,7 @@ export function mountProfilePhotos(container:HTMLElement, client:SupabaseClient,
     if(busy) return
     busy=true
     announcement.textContent='写真を更新しています。'
-    try { await run(); await reload(); announcement.textContent='写真一覧を更新しました。' }
+    try { await run(); await reload(); updated(); announcement.textContent='写真一覧を更新しました。' }
     catch { announcement.textContent='写真を更新できませんでした。形式や同時編集の有無をご確認ください。' }
     finally { busy=false }
   }
