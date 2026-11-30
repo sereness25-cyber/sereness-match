@@ -92,7 +92,7 @@ export async function exerciseOAuth(browser, origin, provider) {
     assert.deepEqual((await client.from('profiles').select('user_id,nickname').eq('user_id',created.user.id)).data,[])
     const profile={p_nickname:'Fixture',p_birth_date:'1995-07-01',p_gender:'female',p_preferred_gender:'any',
       p_prefecture:'Tokyo',p_purpose:'dating',p_marital_history:'never',p_not_high_school:true,
-      p_terms_version:'local-v1',p_privacy_version:'local-v1'}
+      p_terms_version:'local-v1',p_privacy_version:'local-v1',p_single:true}
     const saves=await Promise.all([client.rpc('complete_onboarding',profile),client.rpc('complete_onboarding',profile)])
     assert.ok(saves.every(result=>!result.error && result.data==='home_unverified'))
     assert.deepEqual((await client.from('profiles').select('user_id,nickname').eq('user_id',created.user.id)).data,
