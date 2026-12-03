@@ -20,8 +20,13 @@
 .auth-card progress { width:100%; accent-color:#815b3e; }
 .auth-card textarea { width:100%; min-height:7rem; box-sizing:border-box; font:inherit; }
 .auth-card [data-verification-preview] { max-width:100%; max-height:24rem; object-fit:contain; }
-.auth-card:has(.member-tabs) { max-width:44rem; padding-bottom:6rem; }
+body:has(.member-tabs) { overflow:hidden; }
+#app:has(.member-tabs) { max-width:46rem; height:100dvh; min-height:0; }
+#app:has(.member-tabs) > main { box-sizing:border-box; height:calc(100dvh - 3.5rem - env(safe-area-inset-bottom));
+  overflow:auto; overscroll-behavior:contain; }
+.auth-card:has(.member-tabs) { max-width:44rem; }
 .member-tabs { position:fixed; z-index:2; left:50%; bottom:0; transform:translateX(-50%); width:min(100%,46rem);
+  min-height:3.5rem;
   display:grid!important; grid-template-columns:repeat(6,minmax(0,1fr)); gap:0!important; background:#fff8ef;
   box-shadow:0 -.2rem 1rem #59402b22; padding:0 0 env(safe-area-inset-bottom); }
 .auth-card .member-tabs button { border-radius:0; background:transparent; color:#533e30; font-size:clamp(.67rem,2.4vw,.94rem);

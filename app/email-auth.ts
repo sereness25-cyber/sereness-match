@@ -141,6 +141,7 @@ export async function mountEmailAuth(
     unmountPhotos?.()
     unmountPhotos=undefined
     screen = next
+    main.scrollTop=0
     const form = forms[next]
     const routes = next==='login'
       ? '<nav>'+nav('forgot')+nav('resend')+nav('register')+'</nav><div class="auth-providers">'+
@@ -285,7 +286,7 @@ export async function mountEmailAuth(
     if (next) markDirty(false)
     if (button.dataset.profilePeer) {
       profileOrigin=screen==='home'?'home':'profileBrowse'
-      if(profileOrigin==='profileBrowse')searchScroll=window.scrollY
+      if(profileOrigin==='profileBrowse')searchScroll=main.scrollTop
       history.pushState({serenessProfile:true},'',location.pathname)
       void openProfile('profilePeer',button.dataset.profilePeer)
     }

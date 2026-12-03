@@ -160,7 +160,7 @@ export function mountDiscovery(container:HTMLElement,client:SupabaseClient,home:
       }
       void search()
     })
-    void search().then(()=>{if(!abort.signal.aborted&&restoreScroll>0)window.scrollTo(0,restoreScroll)})
+    void search().then(()=>{if(!abort.signal.aborted&&restoreScroll>0)container.closest('main')?.scrollTo(0,restoreScroll)})
   }
   return ()=>{abort.abort();release()}
 }
