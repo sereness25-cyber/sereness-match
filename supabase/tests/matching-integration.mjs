@@ -47,6 +47,7 @@ const send=(user,id,body='架空の本文',request=randomUUID())=>
   rpc(user,'send_text_message',{p_thread:id,p_body:body,p_request:request})
 const phase7=query("select (to_regprocedure('public.like_overview(uuid)') is not null)::text")==='true'
 const phase8=query("select (to_regprocedure('public.chat_history(uuid,uuid,integer)') is not null)::text")==='true'
+const phase9=query("select (to_regprocedure('public.date_invitation_list(uuid,text,uuid,uuid)') is not null)::text")==='true'
 const overview=async(user,peer)=>ok(await rpc(user,'like_overview',peer?{peer}:{}),'overview')
 const listLikes=async(user,tab,params={})=>ok(await rpc(user,'list_member_likes',{tab,...params}),'like list')
 
@@ -151,6 +152,48 @@ if(phase8){
   const rest=await fetch(api+'/rest/v1/messages?conversation_id=eq.'+thread,{headers})
   assert.deepEqual(await rest.json(),[],'revoked session JWT cannot read raw messages')
 }
+let reportableInvitation
+if(phase9){
+  const moment=days=>new Date(Date.now()+days*86400000).toISOString().slice(0,16)
+  const offer={activity:'cafe',place_type:'sereness',dates:[moment(2),moment(3)],note:'架空のお誘い'}
+  const act=(actor,kind,card,payload={},request=randomUUID())=>rpc(actor,'date_invitation_action',{
+    p_thread:thread,p_kind:kind,p_request:request,p_id:card?.id??null,p_revision:card?.revision??null,p_payload:payload,
+  })
+  denied(await anon.rpc('date_invitation_list',{p_thread:thread}),'anonymous date list')
+  denied(await rpc(outsider,'date_invitation_list',{p_thread:thread}),'outsider date list')
+  denied(await act(outsider,'create',null,offer),'outsider create')
+  assert.equal((await act(bob,'create',null,{...offer,dates:[moment(-3)]})).error?.code,'22023')
+  assert.equal((await act(bob,'create',null,{...offer,dates:[moment(2),moment(2)]})).error?.code,'22023')
+  const idempotency=randomUUID()
+  const invitation=ok(await act(bob,'create',null,offer,idempotency),'create date')
+  reportableInvitation=invitation.id
+  assert.equal((ok(await act(bob,'create',null,offer,idempotency),'retry date')).id,invitation.id)
+  assert.equal((await act(bob,'create',null,offer)).error?.code,'P0001')
+  denied(await act(bob,'approve',invitation,{at:invitation.offer.dates[0]}),'sender cannot approve')
+  assert.equal((await act(alice,'approve',invitation,{at:'2035-01-01'})).error?.code,'22023')
+  const held=ok(await act(alice,'hold',invitation),'recipient holds')
+  assert.equal(held.status,'held')
+  const responses=await Promise.all([act(alice,'approve',held,{at:invitation.offer.dates[0]}),
+    act(alice,'approve',held,{at:invitation.offer.dates[1]})])
+  assert.equal(responses.filter(r=>r.error?.code==='40001').length,1)
+  const approved=responses.find(r=>!r.error).data
+  assert.equal(approved.status,'approved')
+  const changed=ok(await act(bob,'change',approved,{...offer,dates:[moment(4)]}),'propose change')
+  assert.equal(changed.confirmed.at,approved.confirmed.at)
+  denied(await act(bob,'accept_change',changed,{at:changed.change_offer.dates[0]}),'cannot approve own change')
+  const rejected=ok(await act(alice,'reject_change',changed),'reject change')
+  assert.equal(rejected.confirmed.at,approved.confirmed.at)
+  const next=ok(await act(alice,'change',rejected,{...offer,dates:[moment(5)]}),'recipient proposes change')
+  const accepted=ok(await act(bob,'accept_change',next,{at:next.change_offer.dates[0]}),'other participant approves')
+  assert.equal(accepted.confirmed.at,next.change_offer.dates[0])
+  const cancelled=ok(await act(alice,'cancel',accepted),'either participant cancels')
+  assert.equal(cancelled.status,'cancelled')
+  assert.equal(query("select count(*) from member_private.matching_events where event_type='date_received' and recipient_id="+uuid(alice.id)),'1')
+  assert.equal(query('select count(*) from member_private.date_invitation_events where invitation_id='+uuid(invitation.id)),'8')
+  assert.ok(ok(await rpc(bob,'chat_unread_total',{}),'date event unread')>0)
+  ok(await rpc(bob,'mark_date_invitation_seen',{p_id:invitation.id,p_revision:cancelled.revision}),'see invitation')
+  assert.equal(ok(await rpc(bob,'chat_unread_total',{}),'old date unread cleared'),0)
+}
 assert.equal(ok(await send(bob,thread,'架空の証拠',req),'message retry'),message)
 assert.deepEqual(ok(await rows(alice,'messages'),'participant read').map(r=>r.id),[message])
 assert.deepEqual(ok(await rows(outsider,'messages'),'outsider reads no rows'),[])
@@ -170,6 +213,13 @@ const [blocking,racingMessage]=await Promise.all([
   rpc(bob,'block_member',{p_target:alice.id}),send(alice,thread,'同時操作の架空文'),
 ])
 ok(blocking,'block succeeded')
+if(phase9){
+  denied(await rpc(alice,'date_invitation_list',{p_thread:thread}),'blocked date history')
+  const reportId=ok(await rpc(alice,'report_date_invitation',{p_id:reportableInvitation,p_reason:'架空のお誘いの通報'}),'historical date report')
+  assert.equal(query('select count(*) from public.report_evidence where report_id='+uuid(reportId)
+    +" and evidence_type='date_invitation'"),'1')
+  denied(await rpc(bob,'read_report_evidence',{p_report:reportId,p_reason:'確認'}),'other participant cannot fetch evidence')
+}
 if(phase7)assert.equal((await listLikes(bob,'matched')).items.length,0)
 if(racingMessage.error) denied(racingMessage,'message lost race to block')
 assert.equal(query('select count(*) from public.messages where conversation_id='+uuid(thread)),racingMessage.error?'1':'2')
