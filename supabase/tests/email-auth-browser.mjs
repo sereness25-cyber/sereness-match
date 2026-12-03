@@ -129,6 +129,7 @@ export async function exerciseEmailAuth(browser, origin) {
     await page.getByRole('button',{name:'年齢確認へ進む'}).waitFor()
     await mainTabs.getByRole('button',{name:'さがす',exact:true}).click()
     await heading('さがす')
+    await page.locator('[data-discovery-summary]').getByText(/適用中/).waitFor()
     await page.getByLabel('年齢の下限').fill('130')
     await page.getByRole('button',{name:'検索する'}).click()
     await page.getByText('条件に合う会員が見つかりません。').waitFor()
