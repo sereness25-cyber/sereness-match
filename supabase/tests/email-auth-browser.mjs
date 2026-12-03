@@ -177,6 +177,7 @@ export async function exerciseEmailAuth(browser, origin) {
       assert.match(id,/^[a-f0-9-]{36}$/)
       sql("insert into public.accounts(id,status,registration_completed,age_verified_at) values ('"+id+"','active',true,now())")
       sql("insert into public.profiles(user_id,nickname,prefecture,visibility) values ('"+id+"','"+nickname+"','Tokyo','public')")
+      sql("insert into public.account_private(user_id,birth_date) values ('"+id+"','1993-01-01')")
       return {id,address}
     }
     const normalPeer=await matchingPeer('Fixture Normal')
@@ -199,6 +200,12 @@ export async function exerciseEmailAuth(browser, origin) {
     page.once('dialog',dialog=>void dialog.accept())
     await page.getByRole('button',{name:'メッセージ付きいいねを送る',exact:true}).click()
     await page.getByText('日次いいね残数 1回',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'一覧へ戻る'}).click()
+    await page.getByRole('button',{name:/Alice/}).first().click()
+    const unavailable=page.getByRole('button',{name:'メッセージ付きいいね（3回）',exact:true})
+    await unavailable.waitFor()
+    assert.equal(await unavailable.isDisabled(),true)
+    await page.getByText(/利用可能ないいね残数をご確認ください/).waitFor()
     assert.ok(!(await sender.rpc('send_like',{p_target:actor,p_kind:'normal',p_body:null,p_request:randomUUID()})).error)
     await mainTabs.getByRole('button',{name:/いいね/}).click()
     await page.getByRole('button',{name:'ありがとう',exact:true}).click()
