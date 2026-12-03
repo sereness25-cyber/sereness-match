@@ -148,4 +148,3 @@ export function profileDetail(profile:MemberProfile) {
     (profile.bio?'<p class="profile-bio">'+escaped(profile.bio)+'</p>':'')+
     (facts.length || initial.length || shared.length?'<dl class="auth-methods">'+[...facts,...initial,...shared].join('')+'</dl>':'')
 }
-
