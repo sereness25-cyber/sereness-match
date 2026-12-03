@@ -43,7 +43,11 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
   const updateUnread=async()=>{
     const current=epoch
     const count=await invoke<number>('chat_unread_total')
-    if(epoch===current)onUnread(count)
+    if(epoch===current){
+      onUnread(count)
+      const total=container.querySelector('[data-chat-total]')
+      if(total)total.textContent='未読 '+count+'件'
+    }
   }
   function buttons() {
     const submit=container.querySelector<HTMLButtonElement>('[data-chat-send]')
