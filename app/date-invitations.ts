@@ -67,7 +67,7 @@ export function mountDateInvitations(container:HTMLElement,client:SupabaseClient
     if((d.mine&&['pending','held'].includes(d.status))||['approved','changing'].includes(d.status))
       html+=button(d.confirmed?'キャンセル':'お誘いを取り下げる','cancel')
     if(d.unread)html+=button('確認済みにする','seen')
-    return html+button('お誘いを通報','report')
+    return html+button('お誘いを通報','report')+(d.peer?button('相手をブロック','block'):'')
   }
   function paint() {
     const values=Array.from(model.values())
@@ -203,6 +203,15 @@ export function mountDateInvitations(container:HTMLElement,client:SupabaseClient
       void client.rpc('mark_date_invitation_seen',{p_id:d.id,p_revision:d.revision}).abortSignal(stop.signal).then(({error})=>{
         if(!error){unreadChanged();void refresh(false,true)}
       })
+      return
+    }
+    if(action==='block'&&d.peer){
+      if(!window.confirm('相手をブロックすると、お互いの交流が制限されます。相手には通知されません。続けますか？'))return
+      busy=true;control.disabled=true
+      void client.rpc('block_member',{p_target:d.peer.user_id}).abortSignal(stop.signal).then(({error})=>{
+        if(error){say('ブロックできませんでした。');return}
+        model.clear();paint();say('ブロックしました。')
+      },()=>say('通信に失敗しました。')).finally(()=>{busy=false;control.disabled=false;void refresh(false,true)})
       return
     }
     if(action==='report'){

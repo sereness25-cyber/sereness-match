@@ -110,3 +110,7 @@ Phase 10の検証範囲と証跡は [PHASE10_TEST_REPORT.md](PHASE10_TEST_REPORT
 ## Phase 11 先行変更
 
 Aの共通セッション判定・権限失効、Bのブロック一覧と解除を先行実装。blocks・entitlements・既存セッション判定を再利用。C〜F、実機、性能、Realtimeと発行済みURL失効は継続。過去フェーズの残課題を維持する。 [検証](PHASE11_TEST_REPORT.md)
+
+## Phase 11 継続開発
+
+Phase 11の追加試験はPHASE11_TEST_REPORT.mdとPR #27のCIを参照。

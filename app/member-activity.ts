@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { escapeProfile as esc } from './member-profile'
 
-export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'
+export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'|'reportHistory'
 type Peer={user_id:string;nickname:string;prefecture?:string;age?:number;photo_id?:string}
 type Entry={peer:Peer;at?:string}
 type Page={items:Entry[];cursor:{at:string;user:string}|null;unlimited?:boolean}
@@ -68,6 +68,16 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
           '<p>オフにすると新しい足あとは残りません。過去の足あとは保持されます。</p>'+
           '<button type="submit">設定を保存</button></form>'
         status.textContent=''
+        return
+      }
+      if(mode==='reportHistory'){
+        const items=await call<{at:string;type:string;status:string}[]>('get_my_report_history')
+        if(controller.signal.aborted||refreshQueued)return
+        const kinds:Record<string,string>={profile:'プロフィール',member:'会員',message:'メッセージ',date_invitation:'デートのお誘い'}
+        const states:Record<string,string>={pending:'未対応',reviewing:'確認中',resolved:'対応済み',dismissed:'対応不要',awaiting_details:'追加確認待ち'}
+        content.innerHTML=items.map(item=>'<p>'+esc(stamp.format(new Date(item.at)))+' · '+
+          esc(kinds[item.type]??'通報')+' · '+esc(states[item.status]??'受付済み')+'</p>').join('')
+        status.textContent=items.length?'':'通報履歴はありません。'
         return
       }
       if(mode==='blocks'){

@@ -1,3 +1,4 @@
+import { openProfileReport } from './safety-report'
 import { createClient } from '@supabase/supabase-js'
 import './auth.css'
 import googleLogo from './google-g.png'
@@ -28,7 +29,7 @@ const labels: Record<Screen,string> = {
   ageVerification:'年齢確認', identityVerification:'本人確認',
   likes:'いいね',messages:'メッセージ',sereness:'セレネス',
   matchFormation:'マッチング成立',
-  footprints:'足あと',favorites:'お気に入り',memberSettings:'各種設定',blocks:'安全・安心設定（ブロック）',
+  footprints:'足あと',favorites:'お気に入り',memberSettings:'各種設定',blocks:'安全・安心設定（ブロック）',reportHistory:'通報履歴',
 }
 const password = (label: string, name = 'password', fresh = false) =>
   '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
@@ -96,7 +97,7 @@ export async function mountEmailAuth(
   let searchScroll=0
   let profileOrigin:'home'|'profileBrowse'|'likes'|'messages'|ActivityMode='profileBrowse'
   let unmountActivity:(()=>void)|undefined
-  const activityMode=(value:Screen):value is ActivityMode=>value==='footprints'||value==='favorites'||value==='memberSettings'||value==='blocks'
+  const activityMode=(value:Screen):value is ActivityMode=>value==='footprints'||value==='favorites'||value==='memberSettings'||value==='blocks'||value==='reportHistory'
   let unmountDiscovery:(()=>void)|undefined
   const tabs=['home','profileBrowse','likes','messages','sereness','mypage'] as const
   type Tab=typeof tabs[number]
@@ -187,7 +188,7 @@ export async function mountEmailAuth(
         '<nav><button type="button" data-room="'+escapeProfile(formation.conversation_id)+'">メッセージを送る</button>'+
         '<button type="button" data-screen="likes">マッチング一覧へ</button></nav>':'')+
       (next==='mypage' ? '<p data-member-badges></p><nav>'+nav('profileOwn')+nav('profileEdit')+nav('ageVerification')+
-        nav('identityVerification')+nav('footprints')+nav('favorites')+nav('memberSettings')+nav('blocks')+nav('security')+'</nav>' : '')+
+        nav('identityVerification')+nav('footprints')+nav('favorites')+nav('memberSettings')+nav('blocks')+nav('reportHistory')+nav('security')+'</nav>' : '')+
       (activityMode(next)?'<div data-member-activity></div>':'')+
       (verificationScreens.has(next)?'<div data-verification></div>':'')+
       (next==='profileEdit' && profile ? profileEditor(profile,photoPanel)+
@@ -395,14 +396,13 @@ export async function mountEmailAuth(
     if (button.dataset.action==='logout-all') void logout(true).then(done=>{if(done) render('login','すべての端末からログアウトしました。')})
     if (screen==='profilePeer' && profile && (button.dataset.action==='block-peer'||button.dataset.action==='report-peer')) {
       const block=button.dataset.action==='block-peer'
-      const reason=block?'':window.prompt('通報理由を入力してください。連絡先などの個人情報は含めないでください。')?.trim()
-      if(block?!window.confirm('この会員をブロックすると、お互いのプロフィール閲覧や交流が制限されます。相手には通知されません。マイページから解除できます。続けますか？'):!reason) return
+      if(!block){openProfileReport(section,client,profile,()=>section.querySelector<HTMLButtonElement>('[data-action=block-peer]')?.click());return}
+      if(!window.confirm('この会員をブロックすると、お互いのプロフィール閲覧や交流が制限されます。相手には通知されません。マイページから解除できます。続けますか？')) return
       pending=true
       const target=profile.user_id
-      void client.rpc(block?'block_member':'submit_report',block?{p_target:target}:{p_target:target,p_reason:reason}).then(({error})=>{
+      void client.rpc('block_member',{p_target:target}).then(({error})=>{
         if(error) feedback('操作できませんでした。')
-        else if(block) void route('ブロックしました。',profileOrigin)
-        else feedback('通報を受け付けました。')
+        else void route('ブロックしました。',profileOrigin)
         pending=false
       },()=>{pending=false;feedback('通信できませんでした。')})
     }

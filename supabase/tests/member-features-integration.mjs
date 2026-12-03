@@ -283,3 +283,16 @@ console.log('Phase 10 SQL grants and authenticated API passed: defaults, strict 
   ok(await get(favoriteTarget,'unblock_member',{p_target:favoriteActor.id}))
   assert.deepEqual(await favoriteRows(favoriteActor),[])
 
+
+const reportInput={p_target:favoriteTarget.id,p_operation:randomUUID(),p_code:'harassment',p_details:'Synthetic report'}
+const submitted=await Promise.all([get(favoriteActor,'submit_profile_report',reportInput),get(favoriteActor,'submit_profile_report',reportInput)])
+const profileReport=ok(submitted[0])
+assert.equal(ok(submitted[1]),profileReport)
+assert.equal((await get(favoriteActor,'submit_profile_report',{...reportInput,p_details:'Different request'})).error?.code,'22023')
+assert.equal(sql('select count(*) from public.report_evidence where report_id='+id(profileReport)),'1')
+const reportHistory=ok(await get(favoriteActor,'get_my_report_history'))
+assert.ok(reportHistory.some(item=>item.category==='harassment'&&item.type==='profile'))
+assert.ok(reportHistory.every(item=>!('target' in item)&&!('snapshot' in item)&&!('reason' in item)))
+assert.deepEqual(ok(await get(favoriteTarget,'get_my_report_history')),[])
+denied(await favoriteActor.client.from('report_evidence').select('*'))
+denied(await get(viewer,'get_my_report_history'))
