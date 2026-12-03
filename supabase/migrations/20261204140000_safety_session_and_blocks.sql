@@ -39,7 +39,7 @@ grant execute on function public.get_my_blocks(integer,timestamptz,uuid) to auth
 
 create or replace function public.get_footprints(p_limit integer default 20,p_before timestamptz default null,p_before_user uuid default null)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
-declare actor uuid:=member_private.settings_actor(); unlimited boolean; items jsonb; cursor jsonb;
+declare actor uuid:=member_private.settings_actor(); unlimited boolean; items jsonb; cursor jsonb; permission_time timestamptz;
 begin
   if p_limit is null or p_limit not between 1 and 50 or (p_before is null)<>(p_before_user is null) then
     raise exception 'invalid page' using errcode='22023';
@@ -47,13 +47,13 @@ begin
   perform id from public.entitlements
     where user_id=actor and feature_code='unlimited_footprints'
       and source in ('subscription','gender_policy','admin')
-      and revoked_at is null
     order by id for share;
   perform member_private.settings_actor();
+  permission_time:=clock_timestamp();
   select exists(select 1 from public.entitlements e where e.user_id=actor and e.feature_code='unlimited_footprints'
-    and e.source in ('subscription','gender_policy','admin') and e.starts_at<=clock_timestamp()
-    and (e.expires_at is null or e.expires_at>clock_timestamp())
-    and (e.revoked_at is null or e.revoked_at>clock_timestamp())) into unlimited;
+    and e.source in ('subscription','gender_policy','admin') and e.starts_at<=permission_time
+    and (e.expires_at is null or e.expires_at>permission_time)
+    and (e.revoked_at is null or e.revoked_at>permission_time)) into unlimited;
   with visible as materialized (
     select f.viewer_id,f.last_viewed_at from public.footprints f
     where f.target_user_id=actor and not f.hidden_by_block and member_private.exchange_profile_visible(actor,f.viewer_id)

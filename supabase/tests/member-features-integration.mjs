@@ -249,6 +249,7 @@ console.log('Phase 10 SQL grants and authenticated API passed: defaults, strict 
   sql("update public.entitlements set revoked_at=null where user_id="+id(premium.id))
   const device = {...premium, client:createClient(url,key,options)}
   ok(await device.client.auth.signInWithPassword({email:premium.email,password:premium.password}))
+  sql("update public.accounts set status='active' where id in ("+id(stopped.id)+","+id(withdrawn.id)+")")
   const initialPage=ok(await get(premium,'get_footprints',{p_limit:5}))
   assert.equal(initialPage.unlimited,true)
   assert.ok(initialPage.cursor)
@@ -270,4 +271,15 @@ console.log('Phase 10 SQL grants and authenticated API passed: defaults, strict 
   denied(await get(viewer,'submit_report',{p_target:target.id,p_reason:'Fictional'}))
   assert.deepEqual(ok(await viewer.client.from('blocks').select('blocked_id')),[])
   console.log('Phase 11: entitlement revocation while second-device cursor waits, block privacy and legacy session gates passed.')
+
+
+
+  const favoriteActor=viewers[5]
+  const favoriteTarget=viewers[6]
+  const heldFavorite="select set_config('request.jwt.claim.sub',"+id(favoriteActor.id)+"::text,true); "+
+    "select public.add_favorite("+id(favoriteTarget.id)+")"
+  ok(await race(heldFavorite,() => get(favoriteTarget,'block_member',{p_target:favoriteActor.id}),'block_member'))
+  assert.deepEqual(await favoriteRows(favoriteActor),[])
+  ok(await get(favoriteTarget,'unblock_member',{p_target:favoriteActor.id}))
+  assert.deepEqual(await favoriteRows(favoriteActor),[])
 

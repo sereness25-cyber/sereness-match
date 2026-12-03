@@ -52,16 +52,12 @@ jobs:
             mv "$RUNNER_TEMP/sereness-phase2c/"*.sql supabase/migrations/
             supabase migration up --local
           fi
-          mv "$RUNNER_TEMP/20261204140000_safety_session_and_blocks.sql" supabase/migrations/
-          supabase migration up --local
           supabase migration list --local
           node supabase/tests/matching-integration.mjs
           if [ "$MIGRATION_PATH" = forward ]; then
             mv "$RUNNER_TEMP/sereness-phase2d/"*.sql supabase/migrations/
             supabase migration up --local
           fi
-          mv "$RUNNER_TEMP/20261204140000_safety_session_and_blocks.sql" supabase/migrations/
-          supabase migration up --local
           supabase migration list --local
           node supabase/tests/verification-integration.mjs
       - name: Verify connected browser and public-only bundle
