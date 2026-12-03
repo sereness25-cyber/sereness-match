@@ -180,7 +180,7 @@ export async function exerciseEmailAuth(browser, origin) {
       return {id,address}
     }
     const normalPeer=await matchingPeer('Fixture Normal')
-    const messagePeer=await matchingPeer('Fixture Message')
+    await matchingPeer('Fixture Message')
     sql("update public.accounts set age_verified_at=now() where id='"+actor+"'")
     sql("update public.profiles set visibility='public' where user_id='"+actor+"'")
     const sender=createClient(api,key,{auth:{persistSession:false,autoRefreshToken:false}})

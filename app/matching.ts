@@ -123,6 +123,7 @@ export function mountMatching(container:HTMLElement,client:SupabaseClient,initia
     if(!append){release();seen.clear();list.replaceChildren();cursor=null;more.hidden=true}
     for(const button of container.querySelectorAll<HTMLButtonElement>('[data-like-tab]')) {
       button.setAttribute('aria-pressed',String(button.dataset.likeTab===tab))
+      button.disabled=true
     }
     status.textContent='読み込み中…'
     try {
@@ -143,6 +144,7 @@ export function mountMatching(container:HTMLElement,client:SupabaseClient,initia
     } finally {
       pending=false
       more.disabled=false
+      for(const button of container.querySelectorAll<HTMLButtonElement>('[data-like-tab]'))button.disabled=false
       for(const button of list.querySelectorAll<HTMLButtonElement>('[data-like-action]'))button.disabled=false
     }
   }
