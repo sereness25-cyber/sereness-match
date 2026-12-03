@@ -7,8 +7,8 @@ export const signupChoices: Record<'gender'|'preferred_gender'|'purpose'|'marita
   purpose:{dating:'恋活',marriage:'婚活',remarriage:'再婚活'},
   marital_history:{never:'なし',divorced:'離婚',widowed:'死別',undisclosed:'回答しない'},
 }
-export const prefectureField = (value:unknown='') =>
-  '<label>居住地域（都道府県）<input name="prefecture" required list="profile-prefectures" maxlength="30" '+
+export const prefectureField = (value:unknown='', required=true) =>
+  '<label>居住地域（都道府県）<input name="prefecture" '+(required?'required ':'')+'list="profile-prefectures" maxlength="30" '+
   'autocomplete="address-level1" value="'+escapeProfile(value)+'"></label><datalist id="profile-prefectures">'+
   prefectures.map(region=>'<option value="'+region+'"></option>').join('')+'</datalist>'
 
@@ -50,6 +50,9 @@ export interface MemberProfile {
   age:number|null
   identity_verified:boolean
   age_verified?:boolean
+  purpose?:string
+  marital_history?:string
+  gender?:string
   visibility?:'public'|'private'
   revision?:number
   completion?:number
@@ -94,6 +97,11 @@ export function profileEditor(profile:MemberProfile,photoPanel:string) {
   return '<div data-profile-completion>'+completionPanel(profile)+'</div>'+photoPanel+
     '<form data-profile-editor><label>プロフィールの公開範囲<select name="visibility">'+
     options(profile.visibility,{private:'非公開',public:'会員に公開'})+'</select></label>'+
+    '<fieldset><legend>初回登録項目の公開</legend>'+
+    ([['gender','性別'],['purpose','利用目的'],['marital_history','婚姻歴']] as const).map(([key,label])=>
+      '<label class="auth-check"><input type="checkbox" name="public_'+key+'"'+
+      checked(profile.public_fields?.includes(key)===true)+'>'+label+'を相手に表示し、検索やおすすめに利用する</label>').join('')+
+    '</fieldset>'+
     sections.map(([title,from,to])=>'<details id="profile-section-'+from+'"'+(from===0?' open':'')+'><summary>'+title+'</summary>'+
       (from===0?'<label>ニックネーム<input name="nickname" required maxlength="30" value="'+escaped(profile.nickname)+'"></label>'+
         prefectureField(profile.prefecture):'')+
@@ -107,6 +115,7 @@ export function profileDraft(form:FormData) {
   const text=(name:string)=>String(form.get(name)??'').trim()
   const details:Record<string,Detail>={}
   const public_fields:string[]=[]
+  for(const key of ['gender','purpose','marital_history']) if(form.has('public_'+key)) public_fields.push(key)
   for (const [key,,kind] of fields) {
     const value=text(key)
     if (!value) continue
@@ -127,17 +136,15 @@ export function profileDetail(profile:MemberProfile) {
     const choice=signupChoices[key][profile.signup?.[key]??'']
     return choice?['<dt>'+label+'</dt><dd>'+choice+'</dd>']:[]
   }) : []
+  const shared=profile.signup?[]:([
+    ['gender','性別'],['purpose','利用目的'],['marital_history','婚姻歴'],
+  ] as const).flatMap(([key,label])=>{
+    const value=profile[key]
+    return value?['<dt>'+label+'</dt><dd>'+escaped(signupChoices[key][value])+'</dd>']:[]
+  })
   return '<h3>'+escaped(profile.nickname)+'</h3>'+
     '<p>'+[profile.age===null?'':profile.age+'歳',escaped(profile.prefecture),profile.age_verified?'年齢確認済み':'',
       profile.identity_verified?'本人確認済み':''].filter(Boolean).join(' · ')+'</p>'+
     (profile.bio?'<p class="profile-bio">'+escaped(profile.bio)+'</p>':'')+
-    (facts.length || initial.length?'<dl class="auth-methods">'+[...facts,...initial].join('')+'</dl>':'')
-}
-
-export async function profileDirectory(client:SupabaseClient,ownId:string) {
-  const {data,error}=await client.from('profiles').select('user_id,nickname,prefecture')
-    .eq('visibility','public').neq('user_id',ownId).order('nickname').order('user_id').limit(30)
-  if (error) throw error
-  return (data??[]).map(row=>'<li><button type="button" data-profile-peer="'+escaped(row.user_id)+'">'+
-    escaped(row.nickname)+' '+escaped(row.prefecture)+'</button></li>').join('')
+    (facts.length || initial.length || shared.length?'<dl class="auth-methods">'+[...facts,...initial,...shared].join('')+'</dl>':'')
 }
