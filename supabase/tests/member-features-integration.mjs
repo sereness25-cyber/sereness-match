@@ -244,3 +244,30 @@ console.log('Phase 10 SQL grants and authenticated API passed: defaults, strict 
   denied(await get(viewer,'read_member_profile',{target:target.id}))
   assert.deepEqual(ok(await viewer.client.from('profiles').select('user_id').eq('user_id',target.id)),[])
   console.log('Phase 10-A PostgreSQL writer-first lock cases passed.')
+
+
+  sql("update public.entitlements set revoked_at=null where user_id="+id(premium.id))
+  const device = {...premium, client:createClient(url,key,options)}
+  ok(await device.client.auth.signInWithPassword({email:premium.email,password:premium.password}))
+  const initialPage=ok(await get(premium,'get_footprints',{p_limit:5}))
+  assert.equal(initialPage.unlimited,true)
+  assert.ok(initialPage.cursor)
+  const oldCursor={p_before:initialPage.cursor.at,p_before_user:initialPage.cursor.user}
+  const afterRevoke=await race("update public.entitlements set revoked_at=now() where user_id="+id(premium.id),
+    () => get(device,'get_footprints',oldCursor),'get_footprints')
+  assert.equal(ok(afterRevoke).unlimited,false)
+  assert.deepEqual(ok(afterRevoke).items,[])
+  assert.equal(ok(await get(premium,'get_footprints')).items.length,5)
+
+  ok(await get(first,'block_member',{p_target:premium.id}))
+  const own=ok(await get(first,'get_my_blocks')).items
+  assert.ok(own.some(row=>row.user===premium.id))
+  assert.ok(!ok(await get(device,'get_my_blocks')).items.some(row=>row.user===first.id))
+  ok(await get(first,'unblock_member',{p_target:premium.id}))
+  assert.ok(!ok(await get(first,'get_my_blocks')).items.some(row=>row.user===premium.id))
+  denied(await get(viewer,'get_my_blocks'))
+  denied(await get(viewer,'block_member',{p_target:target.id}))
+  denied(await get(viewer,'submit_report',{p_target:target.id,p_reason:'Fictional'}))
+  assert.deepEqual(ok(await viewer.client.from('blocks').select('blocked_id')),[])
+  console.log('Phase 11: entitlement revocation while second-device cursor waits, block privacy and legacy session gates passed.')
+

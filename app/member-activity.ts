@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { escapeProfile as esc } from './member-profile'
 
-export type ActivityMode='footprints'|'favorites'|'memberSettings'
+export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'
 type Peer={user_id:string;nickname:string;prefecture?:string;age?:number;photo_id?:string}
 type Entry={peer:Peer;at?:string}
 type Page={items:Entry[];cursor:{at:string;user:string}|null;unlimited?:boolean}
@@ -12,6 +12,7 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
   const controller=new AbortController()
   const urls=new Set<string>()
   const rows=new Map<string,Entry>()
+  const blocked=new Map<string,string>()
   let cursor:Page['cursor']=null
   let pending=false
   let refreshQueued=false
@@ -69,6 +70,18 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
         status.textContent=''
         return
       }
+      if(mode==='blocks'){
+        const page=await call<{items:{user:string;at:string}[];cursor:Page['cursor']}>('get_my_blocks',
+          append&&cursor?{p_before:cursor.at,p_before_user:cursor.user}:{})
+        if(controller.signal.aborted||refreshQueued)return
+        if(!append)blocked.clear()
+        for(const row of page.items)blocked.set(row.user,row.at)
+        cursor=page.cursor;more.hidden=!cursor
+        content.innerHTML=Array.from(blocked,([id,at])=>'<p>ブロック日時 '+esc(stamp.format(new Date(at)))+
+          ' <small>'+esc(id.slice(0,8))+'</small> <button type="button" data-activity-unblock="'+esc(id)+'">解除する</button></p>').join('')
+        status.textContent=blocked.size?'':'ブロック中の会員はいません。'
+        return
+      }
       const page=await call<Page>(mode==='favorites'?'get_favorites':'get_footprints',
         append&&cursor?{p_before:cursor.at,p_before_user:cursor.user}:{})
       if(controller.signal.aborted||refreshQueued)return
@@ -104,7 +117,19 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
       .finally(()=>{pending=false;button.disabled=false})
   })
   root.addEventListener('click',event=>{
-    const button=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-activity-remove]')
+    const target=event.target as HTMLElement
+    const unblock=target.closest<HTMLButtonElement>('[data-activity-unblock]')
+    if(unblock){
+      if(pending||!window.confirm('ブロックを解除しますか？以前の関係は自動では復元されません。'))return
+      pending=true;unblock.disabled=true
+      void call('unblock_member',{p_target:unblock.dataset.activityUnblock}).then(()=>{
+        pending=false;refreshQueued=false;void load()
+      }).catch(()=>{
+        pending=false;refreshQueued=false;void load().then(()=>{status.textContent='ブロックを解除できませんでした。'})
+      })
+      return
+    }
+    const button=target.closest<HTMLButtonElement>('[data-activity-remove]')
     if(!button||pending)return
     pending=true;button.disabled=true
     void call('remove_favorite',{p_target:button.dataset.activityRemove}).then(()=>{

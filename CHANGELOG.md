@@ -85,3 +85,7 @@
 ## Phase 10-A
 
 依存の修正とアクセス制御の検証を実施。競合試験の範囲と公開前の残課題は [Phase 10-A 検証報告](docs/PHASE10A_TEST_REPORT.md) を参照。Phase 11は承認待ち。
+
+## Phase 11 先行変更
+
+Aの共通セッション判定・権限失効、Bのブロック一覧と解除を先行実装。blocks・entitlements・既存セッション判定を再利用。C〜F、実機、性能、Realtimeと発行済みURL失効は継続。過去フェーズの残課題を維持する。 [検証](docs/PHASE11_TEST_REPORT.md)
