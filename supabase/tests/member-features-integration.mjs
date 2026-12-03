@@ -371,3 +371,11 @@ denied(await race('delete from auth.sessions where id='+id(adminSession),
 assert.equal(sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport)),auditBefore)
 denied(await get(reportOperator,'list_report_cases'))
 
+
+
+for(let i=0;i<7;i++){
+  ok(await get(favoriteActor,'submit_profile_report',{...reportInput,p_operation:randomUUID(),p_details:'Synthetic report '+i}))
+}
+assert.equal(sql("select hit_count from member_private.safety_signals where rule_code='reports_volume' and user_id="+id(favoriteActor.id)),'8')
+assert.equal(sql('select status from public.accounts where id='+id(favoriteActor.id)),'active')
+denied(await get(favoriteActor,'list_safety_signals'))
