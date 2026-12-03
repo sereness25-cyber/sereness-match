@@ -55,3 +55,7 @@
 ## Phase 7 非本番
 
 いいね一覧・日次残数・成立画面を既存の交流RPCへ接続。詳細は LIKE_SYSTEM_SPEC.md と MATCHING_WORKFLOW.md を参照。Phase 3～6の未解決項目は継続管理。
+
+## Phase 8 非本番
+
+会話・テキスト送信・未読・権限確認付き同期を追加。対象範囲と公開条件は MESSAGING_SPEC.md と REALTIME_SECURITY.md を参照。Phase 3～7の未解決項目は継続管理。

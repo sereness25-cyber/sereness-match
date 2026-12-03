@@ -6,6 +6,7 @@ import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallbac
 import { completionPanel, memberProfile, prefectureField, profileDetail, profileDraft, profileEditor, signupChoices, type MemberProfile } from './member-profile'
 import { emptyQuery, mountDiscovery } from './discovery'
 import { mountMatching,mountProfileExchange,readLikeOverview,type Formation } from './matching'
+import { mountChat } from './chat'
 import { escapeProfile } from './member-profile'
 import { mountProfilePhotos } from './profile-photos'
 import { mountVerification } from './verification'
@@ -101,6 +102,7 @@ export async function mountEmailAuth(
   let likeTab:'received'|'sent'|'matched'='received'
   let formation:Formation|undefined
   let room:string|undefined
+  let unmountChat:(()=>void)|undefined
   let dirty = false
   let unmountPhotos: (()=>void)|undefined
   let unmountVerification: (()=>void)|undefined
@@ -139,6 +141,8 @@ export async function mountEmailAuth(
       '<button type="button" data-action="logout-all">すべての端末からログアウト</button></nav>'
   }
   function render(next: Screen, message = '', unverified = false) {
+    unmountChat?.()
+    unmountChat=undefined
     unmountMatching?.()
     unmountMatching=undefined
     unmountDiscovery?.()
@@ -170,8 +174,8 @@ export async function mountEmailAuth(
         (unverified ? '年齢確認が完了するまで、交流機能は利用できません。' : 'ログイン済みです。')+'</p>' : '')+
       (next==='home'||next==='profileBrowse'?'<div data-discovery></div>':'')+
       (next==='likes'?'<div data-like-workspace></div>':'')+
-      (next==='messages'&&room?'<p>成立済みの会話です。メッセージ画面は次の工程で利用可能になります。</p>':'')+
-      (['messages','sereness'].includes(next)?'<p>このオンライン機能は利用準備中です。</p>':'')+
+      (next==='messages'?'<div data-chat-workspace></div>':'')+
+      (next==='sereness'?'<p>このオンライン機能は利用準備中です。</p>':'')+
       (next==='matchFormation' && formation?'<p>It’s a Match!</p><h3>'+escapeProfile(formation.nickname)+
         'さんとマッチングしました</h3><div class="like-formation" data-match-photos></div>'+
         '<nav><button type="button" data-room="'+escapeProfile(formation.conversation_id)+'">メッセージを送る</button>'+
@@ -195,7 +199,8 @@ export async function mountEmailAuth(
       (memberShell
         ? '</div><nav class="member-tabs" aria-label="メインメニュー">'+tabs.map(item=>
           '<button type="button" data-screen="'+item+'"'+(item===activeTab?' aria-current="page"':'')+'>'+labels[item]+
-          (item==='likes'?'<span class="like-unread" data-like-unread hidden></span>':'')+'</button>').join('')+'</nav>':'')
+          (item==='likes'?'<span class="like-unread" data-like-unread hidden></span>':'')+
+          (item==='messages'?'<span class="like-unread" data-chat-unread hidden></span>':'')+'</button>').join('')+'</nav>':'')
     const unreadNode=section.querySelector<HTMLElement>('[data-like-unread]')
     const unread=(count:number)=>{
       if(!unreadNode?.isConnected)return
@@ -206,6 +211,15 @@ export async function mountEmailAuth(
     const likeWorkspace=section.querySelector<HTMLElement>('[data-like-workspace]')
     const exchange=section.querySelector<HTMLElement>('[data-profile-exchange]')
     const matchPhotos=section.querySelector<HTMLElement>('[data-match-photos]')
+    const chat=section.querySelector<HTMLElement>('[data-chat-workspace]')
+    const chatBadge=section.querySelector<HTMLElement>('[data-chat-unread]')
+    const chatUnread=(count:number)=>{
+      if(!chatBadge?.isConnected)return
+      chatBadge.hidden=count===0
+      chatBadge.textContent=count>99?'99+':count?String(count):''
+    }
+    if(chat)unmountChat=mountChat(chat,client,room,value=>{room=value},chatUnread)
+    else if(chatBadge)void client.rpc('chat_unread_total').then(({data,error})=>{if(!error)chatUnread(Number(data))})
     if(likeWorkspace)unmountMatching=mountMatching(likeWorkspace,client,likeTab,nextTab=>{likeTab=nextTab},formed,unread)
     else if(exchange && profile)unmountMatching=mountProfileExchange(exchange,client,{...profile,purpose:profile.purpose??null,photo_id:null},
       formed,unread,()=>void route('スキップしました。',profileOrigin))
@@ -347,10 +361,13 @@ export async function mountEmailAuth(
       void openProfile('profilePeer',button.dataset.profilePeer)
     }
     else if (next && verificationScreens.has(next)) {
-      if(screen==='mypage'||screen==='profilePeer'||screen==='likes') render(next)
+      if(screen==='mypage'||screen==='profilePeer'||screen==='likes'||screen==='messages') render(next)
     }
     else if (next && profileScreens.has(next)) void openProfile(next)
-    else if (next && (next==='security'||isTab(next))) void route('',next)
+    else if (next && (next==='security'||isTab(next))) {
+      if(next==='messages')room=undefined
+      void route('',next)
+    }
     else if (next==='changePassword') { if (screen==='security' && passwordReady()) render(next) }
     else if (next) render(next)
     if (button.dataset.action==='show') {
@@ -391,7 +408,7 @@ export async function mountEmailAuth(
   })
   section.addEventListener('submit',event=>{
     event.preventDefault()
-    if(screen==='profileBrowse'||(event.target instanceof HTMLFormElement&&event.target.hasAttribute('data-exchange-form'))) return
+    if(screen==='profileBrowse'||screen==='messages'||(event.target instanceof HTMLFormElement&&event.target.hasAttribute('data-exchange-form'))) return
     if (verificationScreens.has(screen)) return
     if (pending || !(event.target instanceof HTMLFormElement)) return
     const form = event.target
@@ -486,6 +503,13 @@ export async function mountEmailAuth(
   })
   window.addEventListener('pageshow', event=>{
     if (!event.persisted) return
+    if(screen==='messages') {
+      unmountChat?.()
+      room=undefined
+      section.replaceChildren()
+      void route('','messages')
+      return
+    }
     if(screen==='matchFormation') {formation=undefined;room=undefined;void route('','likes');return}
     if (verificationScreens.has(screen)) {
       unmountVerification?.()
