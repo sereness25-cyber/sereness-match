@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
       - name: Hold the onboarding migration for forward testing
         if: matrix.migration-path == 'forward'
-        run: mv supabase/migrations/20261129050000_email_onboarding.sql supabase/migrations/20261129060000_account_security_summary.sql supabase/migrations/20261130070*.sql supabase/migrations/20261130080000_verification_workspace.sql supabase/migrations/20261203090*.sql "$RUNNER_TEMP/"
+        run: mv supabase/migrations/20261129050000_email_onboarding.sql supabase/migrations/20261129060000_account_security_summary.sql supabase/migrations/20261130070*.sql supabase/migrations/20261130080000_verification_workspace.sql supabase/migrations/20261203090*.sql supabase/migrations/20261203095000_matching_ui.sql "$RUNNER_TEMP/"
       - name: Start isolated local Supabase and apply migrations
         env:
           MIGRATION_PATH: ${{ matrix.migration-path }}
@@ -92,6 +92,8 @@ jobs:
           mv "$RUNNER_TEMP/20261130080000_verification_workspace.sql" supabase/migrations/
           supabase migration up --local
           mv "$RUNNER_TEMP"/20261203090*.sql supabase/migrations/
+          supabase migration up --local
+          mv "$RUNNER_TEMP/20261203095000_matching_ui.sql" supabase/migrations/
           supabase migration up --local
           supabase migration list --local
       - name: Stop disposable project

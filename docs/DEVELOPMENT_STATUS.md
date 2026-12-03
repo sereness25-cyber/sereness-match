@@ -131,3 +131,7 @@ Phase 3-Eは運営方針変更により廃止。PR #16は未統合でクロー�
 ## Phase 6 非本番
 
 オンラインのナビゲーション、ホーム、検索を追加。実装・公開条件は DISCOVERY_SEARCH_SPEC.md、権限は SEARCH_PERMISSION_MATRIX.md を参照。Phase 3～5の未解決項目は継続管理。
+
+## Phase 7 非本番
+
+いいね一覧・日次残数・成立画面を既存の交流RPCへ接続。詳細は LIKE_SYSTEM_SPEC.md と MATCHING_WORKFLOW.md を参照。Phase 3～6の未解決項目は継続管理。

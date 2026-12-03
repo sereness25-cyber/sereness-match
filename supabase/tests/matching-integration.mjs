@@ -45,6 +45,9 @@ const thank=(user,id)=>rpc(user,'thank_like',{p_like:id})
 const rows=(user,table)=>user.client.from(table).select('*')
 const send=(user,id,body='架空の本文',request=randomUUID())=>
   rpc(user,'send_text_message',{p_thread:id,p_body:body,p_request:request})
+const phase7=query("select (to_regprocedure('public.like_overview(uuid)') is not null)::text")==='true'
+const overview=async(user,peer)=>ok(await rpc(user,'like_overview',peer?{peer}:{}),'overview')
+const listLikes=async(user,tab,params={})=>ok(await rpc(user,'list_member_likes',{tab,...params}),'like list')
 
 for(const [member,quota] of [[alice,5],[bob,20],[premium,20],[support,20]]){
   const b=await balance(member)
@@ -69,6 +72,22 @@ assert.equal(ok(await like(alice,bob,'normal',null,retryId),'retry'),forward)
 assert.equal((await like(alice,bob)).error?.code,'23505','duplicate')
 assert.equal((await like(alice,premium,'normal',null,retryId)).error?.code,'22023','request ID cannot change payload')
 const reverse=ok(await like(bob,alice,'message','復路の架空メッセージ'),'reverse like')
+if(phase7){
+  denied(await anon.rpc('like_overview'),'anonymous overview')
+  denied(await rpc(stopped,'list_member_likes',{tab:'received'}),'stopped list')
+  assert.equal((await overview(alice,bob.id)).relationship,'received')
+  assert.equal((await overview(bob)).unread,1)
+  assert.equal((await listLikes(alice,'received')).items[0].message,'復路の架空メッセージ')
+  assert.equal((await listLikes(bob,'sent')).items[0].id,reverse)
+  assert.equal((await listLikes(outsider,'received')).items.length,0)
+  assert.equal((await rpc(outsider,'list_member_likes',{tab:'received',after_item:forward})).error?.code,'22023')
+  ok(await rpc(outsider,'mark_received_likes_seen',{like_ids:[forward]}),'receipt request scoped to owner')
+  assert.equal((await overview(bob)).unread,1)
+  ok(await rpc(bob,'mark_received_likes_seen',{like_ids:[forward]}),'mark own row seen')
+  assert.equal((await overview(bob)).unread,0)
+  assert.equal((await like(alice,premium,'message','<b>example</b>')).error?.code,'22023')
+  assert.equal((await like(alice,premium,'message','a'.repeat(101))).error?.code,'22023')
+}
 assert.equal((await balance(alice)).used_count,1)
 assert.equal((await balance(bob)).used_count,3)
 assert.deepEqual(ok(await rows(alice,'matches'),'crossing likes only'),[])
@@ -79,6 +98,10 @@ const thanked=await Promise.all([thank(bob,forward),thank(alice,reverse),thank(b
 const [x,y,z]=thanked.map(result=>ok(result,'parallel thanks')[0])
 assert.deepEqual(x,y)
 assert.deepEqual(y,z)
+if(phase7){
+  assert.equal((await overview(alice,bob.id)).relationship,'matched')
+  assert.equal((await listLikes(alice,'matched')).items[0].conversation_id,x.conversation_id)
+}
 assert.equal(query('select count(*) from public.conversations where match_id='+uuid(x.match_id)),'1')
 assert.equal(query('select count(*) from public.conversation_members where conversation_id='+uuid(x.conversation_id)),'2')
 assert.equal((await balance(bob)).used_count,3)
@@ -114,6 +137,7 @@ const [blocking,racingMessage]=await Promise.all([
   rpc(bob,'block_member',{p_target:alice.id}),send(alice,thread,'同時操作の架空文'),
 ])
 ok(blocking,'block succeeded')
+if(phase7)assert.equal((await listLikes(bob,'matched')).items.length,0)
 if(racingMessage.error) denied(racingMessage,'message lost race to block')
 assert.equal(query('select count(*) from public.messages where conversation_id='+uuid(thread)),racingMessage.error?'1':'2')
 for(const [actor,target] of [[alice,bob],[bob,alice]]){
@@ -154,6 +178,7 @@ const end=ok(await thank(other,finalLike),'unmatch fixture match')[0]
 const retained=ok(await send(other,end.conversation_id),'unmatch fixture message')
 ok(await rpc(reviewer,'end_match',{p_match:end.match_id}),'end match')
 denied(await send(other,end.conversation_id),'ended match is closed')
+if(phase7)assert.equal((await listLikes(other,'matched')).items.length,0)
 assert.equal(query('select count(*) from public.messages where id='+uuid(retained)),'1')
 assert.equal(query('select count(*) from public.messages where id='+uuid(message)),'1')
 console.log('Phase 2-C SQL and API passed: quotas, retries, rollbacks, parallel spending and thanks, block races, access control, evidence and audit.')
