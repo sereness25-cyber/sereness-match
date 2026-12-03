@@ -357,7 +357,7 @@ export async function exerciseEmailAuth(browser, origin) {
     const previous=await fetch(api+'/rest/v1/rpc/account_security_summary',{
       method:'POST',headers:{apikey:key,Authorization:'Bearer '+previousAccess,'Content-Type':'application/json'},body:'{}',
     })
-    assert.equal(previous.status,200,'an already-issued JWT can still reach RLS-protected Data API until expiry')
+    assert.equal(previous.status,403,'global logout also denies the old JWT on the account summary RPC')
     await page.reload()
     await heading('ログイン')
 
