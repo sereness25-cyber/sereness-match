@@ -102,3 +102,7 @@ Mailpit・実ローカルAuth・複数セッションで現在パスワード、
 ## Phase 10 足あと・お気に入り
 
 Phase 10の検証範囲と証跡は [PHASE10_TEST_REPORT.md](PHASE10_TEST_REPORT.md) を参照。
+
+## Phase 10-A
+
+依存の修正とアクセス制御の検証を実施。競合試験の範囲と公開前の残課題は [Phase 10-A 検証報告](PHASE10A_TEST_REPORT.md) を参照。Phase 11は承認待ち。

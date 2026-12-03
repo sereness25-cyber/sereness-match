@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createClient } from '@supabase/supabase-js'
@@ -162,3 +163,76 @@ assert.equal(raw.status,403)
 sql("update public.entitlements set revoked_at=now() where user_id="+id(premium.id))
 assert.ok((await footprints(premium)).length<=5)
 console.log('Phase 10 SQL grants and authenticated API passed: defaults, strict fields, footprints, paging, favorites and blocking.')
+
+
+  // Hold the writer open until PostgreSQL reports the independent RPC waiting.
+  async function race(statement, invoke, waitFor) {
+    const writer = spawn('psql', [db, '-XqAt', '-v', 'ON_ERROR_STOP=1'], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    })
+    const closed = once(writer, 'exit')
+    const ready = new Promise(resolve => {
+      let output = ''
+      writer.stdout.on('data', chunk => { output += chunk; if (output.includes('held')) resolve(output) })
+    })
+    writer.stdin.write('begin;\n' + statement + ';\n\\echo held\n')
+    let request
+    try {
+      const output = await Promise.race([ready, closed.then(() => { throw new Error("writer exited early") })])
+      assert.match(output.toString(), /held/)
+      request = Promise.resolve(invoke())
+      let waiting = false
+      for (let i = 0; i < 100 && !waiting; i++) {
+        await delay(25)
+        waiting = sql("select exists(select 1 from pg_stat_activity where wait_event_type='Lock' and query like '%" +
+          waitFor + "%' and pid<>pg_backend_pid())") === 't'
+      }
+      assert.ok(waiting, 'expected overlapping PostgreSQL lock wait: ' + waitFor)
+      writer.stdin.end('commit;\n')
+      assert.equal((await closed)[0], 0)
+      return await request
+    } finally {
+      if (!writer.stdin.writableEnded) writer.stdin.end('rollback;\n')
+      await closed
+      if (request) await request
+    }
+  }
+
+  const viewer = viewers[3]
+  const target = viewers[4]
+  const pair = id(target.id) + ',' + id(viewer.id)
+  denied(await race("select set_config('request.jwt.claim.sub',"+id(target.id)+"::text,true); select public.block_member("+id(viewer.id)+")",
+    () => view(viewer,target),'record_footprint'), 'block commits before footprint')
+  assert.equal(ok(await get(viewer,'read_member_profile',{target:target.id})),null)
+  assert.deepEqual(await footprints(target),[])
+  sql('delete from public.blocks where (blocker_id,blocked_id)=(' + pair + ')')
+  const reverse = id(viewer.id) + ',' + id(target.id)
+  denied(await race("select set_config('request.jwt.claim.sub',"+id(viewer.id)+"::text,true); select public.block_member("+id(target.id)+")",
+    () => favorite(target,viewer),'add_favorite'), 'reverse block commits before favorite')
+  sql('delete from public.blocks where (blocker_id,blocked_id)=(' + reverse + ')')
+
+  denied(await race("update public.profiles set visibility='private' where user_id="+id(target.id),
+    () => favorite(viewer,target),'add_favorite'), 'visibility commits before favorite')
+  assert.equal(ok(await get(viewer,'read_member_profile',{target:target.id})),null)
+  sql("update public.profiles set visibility='public' where user_id="+id(target.id))
+
+  ok(await race("select id from public.accounts where id="+id(viewer.id)+" for update; "+
+    "insert into public.user_settings(user_id,leave_footprints) values ("+id(viewer.id)+",false) "+
+    "on conflict(user_id) do update set leave_footprints=false", () => view(viewer,target),'record_footprint'))
+  assert.deepEqual(await footprints(target),[])
+  ok(await patch(viewer,'update_user_settings',{leave_footprints:true}))
+
+  for (const state of ['suspended','withdrawn']) {
+    denied(await race("update public.accounts set status='"+state+"' where id="+id(target.id),
+      () => view(viewer,target),'record_footprint'))
+    assert.equal(ok(await get(viewer,'read_member_profile',{target:target.id})),null)
+    sql("update public.accounts set status='active' where id="+id(target.id))
+  }
+
+  const {session} = ok(await viewer.client.auth.getSession())
+  const sessionId = JSON.parse(Buffer.from(session.access_token.split('.')[1],'base64url')).session_id
+  denied(await race('delete from auth.sessions where id='+id(sessionId),
+    () => favorite(viewer,target),'add_favorite'),'session deletion wins')
+  denied(await get(viewer,'read_member_profile',{target:target.id}))
+  assert.deepEqual(ok(await viewer.client.from('profiles').select('user_id').eq('user_id',target.id)),[])
+  console.log('Phase 10-A PostgreSQL writer-first lock cases passed.')
