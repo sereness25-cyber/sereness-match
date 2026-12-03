@@ -73,3 +73,7 @@
 ## Phase 8 非本番
 
 会話・テキスト送信・未読・権限確認付き同期を追加。対象範囲と公開条件は MESSAGING_SPEC.md と REALTIME_SECURITY.md を参照。Phase 3～7の未解決項目は継続管理。
+
+## Phase 9 非本番
+
+会話へのデートのお誘い、回答、変更、取り下げ、通報証拠を追加。暫定仕様と公開条件は DATE_INVITATION_SPEC.md および DATE_INVITATION_STATE_MACHINE.md を参照。Phase 3～8の未解決項目は継続管理。

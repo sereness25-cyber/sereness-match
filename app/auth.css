@@ -60,3 +60,7 @@ body:has(.member-tabs) { overflow:hidden; }
 .auth-card .chat-log button { display:block; min-height:2rem; padding:.2rem .5rem; margin-top:.15rem; }
 .chat-thread button { display:grid; width:100%; gap:.25rem; text-align:left; margin:.35rem 0; }
 .chat-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin:.6rem 0; }
+.date-card { border:1px solid #e4cfb9; background:#f9efe5; border-radius:.8rem; margin:.7rem 0; padding:.75rem; }
+.date-card summary { font-weight:700; color:#634435; }
+[data-date-editor]:not(:empty) { background:#fff9ef; border:1px solid #ead8c8; padding:.8rem; border-radius:.75rem; }
+.auth-card [data-date-form][hidden] { display:none; }

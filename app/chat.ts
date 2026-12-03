@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { escapeProfile as esc } from './member-profile'
+import { mountDateInvitations } from './date-invitations'
 
 type Thread={id:string;at:string;peer:{nickname:string}|null;unread:number;preview:string|null}
 type Message={id:string;mine:boolean;at:string;body:string}
@@ -15,6 +16,8 @@ const messageError=(code?:string)=>code==='42501'?'この会話は利用でき�
 export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoom:string|undefined,
   selected:(id:string|undefined)=>void,onUnread:(count:number)=>void) {
   let room=initialRoom
+  let datesOnly=false
+  let stopDates:(()=>void)|undefined
   let view=new AbortController()
   let epoch=0
   let focused=true
@@ -55,8 +58,11 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
     if(submit)submit.disabled=sending||failing
     if(retry){retry.hidden=!pending;retry.disabled=sending||failing}
   }
-  function reset(id?:string) {
+  function reset(id?:string,showDates=false) {
+    stopDates?.()
+    stopDates=undefined
     view.abort();view=new AbortController();epoch++;room=id;selected(id)
+    datesOnly=showDates
     messages.clear();threads.clear();confirmed.clear()
     next=null;threadCursor=null;historyData=undefined;pending=undefined
     loading=false;sending=false;failing=false;receiptBusy=false
@@ -68,7 +74,7 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
         '<label>メッセージ<textarea required name="message"></textarea></label><p data-chat-length>0 / 1000</p>'+
         '<div class="chat-actions"><button type="submit" data-chat-send disabled>送信</button>'+
         '<button type="button" data-chat-retry hidden>再送する</button></div></form>'+
-        '<div class="chat-actions"><button type="button" data-chat-block>ブロック</button>'+
+        '<div data-chat-dates></div><div class="chat-actions"><button type="button" data-chat-block>ブロック</button>'+
         '<button type="button" data-chat-end>マッチング解除</button></div>'+
         '<p>写真・スタンプ・リアクション・送信取り消し・相手の既読確認は利用準備中です。</p>'
       container.querySelector('textarea')?.addEventListener('input',event=>{
@@ -76,20 +82,30 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
         const counter=container.querySelector('[data-chat-length]')
         if(counter)counter.textContent=Array.from(node.value).length+' / '+messageLimit
       })
+    }else if(showDates){
+      container.innerHTML=base+'<button type="button" class="auth-secondary" data-chat-back>会話一覧へ</button>'+
+        '<p data-chat-total></p><div data-chat-dates></div>'
+      setStatus('')
     }else{
-      container.innerHTML=base+'<p data-chat-total></p><div class="chat-threads"></div>'+
+      container.innerHTML=base+'<button type="button" data-chat-dates-list>デート予定を開く</button>'+
+        '<p data-chat-total></p><div class="chat-threads"></div>'+
         '<button type="button" data-chat-more hidden>さらに表示</button>'+
         '<button type="button" data-chat-refresh>更新</button>'
     }
+    const invitationPanel=container.querySelector<HTMLElement>('[data-chat-dates]')
+    if(invitationPanel)stopDates=mountDateInvitations(invitationPanel,client,id,()=>void updateUnread().catch(()=>{}))
     root?.scrollTo(0,0)
     void refresh()
   }
   function privacyClear() {
+    stopDates?.()
+    stopDates=undefined
     failing=true
     pending=undefined
     historyData=undefined
     messages.clear();threads.clear();confirmed.clear()
     container.querySelector('.chat-log, .chat-threads')?.replaceChildren()
+    container.querySelector('[data-chat-dates]')?.replaceChildren()
     const input=container.querySelector('textarea')
     if(input){input.value='';input.disabled=true}
     const name=container.querySelector('[data-chat-name]')
@@ -145,6 +161,7 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
   }
   async function refresh(older=false) {
     if(!visible()||loading||failing)return
+    if(datesOnly){await updateUnread().catch(()=>{});return}
     const current=epoch
     loading=true
     try {
@@ -234,6 +251,7 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
     const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button')
     if(!button)return
     if(button.hasAttribute('data-chat-back'))reset()
+    if(button.hasAttribute('data-chat-dates-list'))reset(undefined,true)
     if(button.hasAttribute('data-chat-refresh'))void refresh()
     if(button.hasAttribute('data-chat-more')||button.hasAttribute('data-chat-older'))void refresh(true)
     if(button.hasAttribute('data-chat-retry'))void send()
@@ -269,6 +287,7 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
   const timer=window.setInterval(()=>void refresh(),refreshMs)
   reset(initialRoom)
   return ()=>{
+    stopDates?.()
     window.clearInterval(timer);epoch++;view.abort()
     window.removeEventListener('focus',focus);window.removeEventListener('blur',blur)
     window.removeEventListener('online',focus)
