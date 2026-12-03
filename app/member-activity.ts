@@ -14,6 +14,7 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
   const rows=new Map<string,Entry>()
   let cursor:Page['cursor']=null
   let pending=false
+  let refreshQueued=false
   const release=()=>{for(const url of urls)URL.revokeObjectURL(url);urls.clear()}
   root.innerHTML='<p data-activity-status role="status" aria-live="polite">読み込み中…</p>'+
     '<div data-activity-content></div><button type="button" data-activity-more hidden>さらに表示</button>'
@@ -70,7 +71,7 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
       }
       const page=await call<Page>(mode==='favorites'?'get_favorites':'get_footprints',
         append&&cursor?{p_before:cursor.at,p_before_user:cursor.user}:{})
-      if(controller.signal.aborted)return
+      if(controller.signal.aborted||refreshQueued)return
       if(!append||(mode==='footprints'&&!page.unlimited))rows.clear()
       for(const item of page.items)if(item.peer)rows.set(item.peer.user_id,item)
       cursor=page.cursor;more.hidden=!cursor;paint(page.unlimited)
@@ -78,9 +79,17 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
     }catch{
       rows.clear();release();content.replaceChildren();more.hidden=true
       status.textContent='情報を取得できませんでした。ログイン状態をご確認ください。'
-    }finally{pending=false;more.disabled=false}
+    }finally{
+      pending=false;more.disabled=false
+      if(refreshQueued){refreshQueued=false;void load()}
+    }
   }
-  const refresh=()=>{if(mode!=='memberSettings')void load()}
+  const refresh=()=>{
+    if(mode==='memberSettings')return
+    rows.clear();cursor=null;release();content.replaceChildren();more.hidden=true
+    if(pending){refreshQueued=true;return}
+    void load()
+  }
   more.addEventListener('click',()=>void load(true))
   root.addEventListener('submit',event=>{
     const form=event.target
@@ -99,8 +108,8 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
     if(!button||pending)return
     pending=true;button.disabled=true
     void call('remove_favorite',{p_target:button.dataset.activityRemove}).then(()=>{
-      pending=false;void load()
-    }).catch(()=>{pending=false;button.disabled=false;status.textContent='解除できませんでした。'})
+      pending=false;refreshQueued=false;void load()
+    }).catch(()=>{pending=false;refreshQueued=false;void load().then(()=>{if(!controller.signal.aborted)status.textContent='解除できませんでした。'})})
   })
   window.addEventListener('focus',refresh)
   void load()

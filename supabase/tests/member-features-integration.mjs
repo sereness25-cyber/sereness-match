@@ -211,6 +211,14 @@ console.log('Phase 10 SQL grants and authenticated API passed: defaults, strict 
     () => favorite(target,viewer),'add_favorite'), 'reverse block commits before favorite')
   sql('delete from public.blocks where (blocker_id,blocked_id)=(' + reverse + ')')
 
+  const blockThenUnblock = "select set_config('request.jwt.claim.sub',"+id(target.id)+"::text,true); "+
+    "select public.block_member("+id(viewer.id)+"); select public.unblock_member("+id(viewer.id)+")"
+  denied(await race(blockThenUnblock, () => favorite(viewer,target),'add_favorite'),
+    'RPC started before the block boundary cannot recreate a favorite after unblock')
+  assert.deepEqual(await favoriteRows(viewer),[])
+  ok(await favorite(viewer,target))
+  ok(await get(viewer,'remove_favorite',{p_target:target.id}))
+
   denied(await race("update public.profiles set visibility='private' where user_id="+id(target.id),
     () => favorite(viewer,target),'add_favorite'), 'visibility commits before favorite')
   assert.equal(ok(await get(viewer,'read_member_profile',{target:target.id})),null)
