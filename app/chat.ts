@@ -70,6 +70,7 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
     if(id){
       container.innerHTML=base+'<button type="button" class="auth-secondary" data-chat-back>会話一覧へ</button>'+
         '<h3 data-chat-name>会話</h3><button type="button" data-chat-older hidden>過去のメッセージを表示</button>'+
+        '<button type="button" class="auth-secondary" data-chat-peer hidden>相手のプロフィール</button>'+
         '<ol class="chat-log" aria-label="メッセージ履歴"></ol><form data-chat-form>'+
         '<label>メッセージ<textarea required name="message"></textarea></label><p data-chat-length>0 / 1000</p>'+
         '<div class="chat-actions"><button type="submit" data-chat-send disabled>送信</button>'+
@@ -110,6 +111,8 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
     if(input){input.value='';input.disabled=true}
     const name=container.querySelector('[data-chat-name]')
     if(name)name.textContent='会話'
+    const profileButton=container.querySelector<HTMLButtonElement>('[data-chat-peer]')
+    if(profileButton){profileButton.hidden=true;delete profileButton.dataset.profilePeer}
     buttons()
     onUnread(0)
     setStatus('この会話は利用できません。年齢確認や会話・ログイン状態をご確認ください。')
@@ -173,6 +176,10 @@ export function mountChat(container:HTMLElement,client:SupabaseClient,initialRoo
         if(older||previousSize===0)next=result.next_cursor
         for(const item of result.items)messages.set(item.id,item)
         container.querySelector('[data-chat-name]')!.textContent=result.peer?.nickname??'マッチング相手'
+        const peer=container.querySelector<HTMLButtonElement>('[data-chat-peer]')!
+        peer.hidden=!result.peer
+        if(result.peer)peer.dataset.profilePeer=result.peer_id
+        else delete peer.dataset.profilePeer
         container.querySelector<HTMLButtonElement>('[data-chat-older]')!.hidden=!next
         if(older||previousSize!==messages.size)paintHistory(older)
         else void confirmVisible()

@@ -143,3 +143,7 @@ Phase 3-Eは運営方針変更により廃止。PR #16は未統合でクロー�
 ## Phase 9 非本番
 
 会話へのデートのお誘い、回答、変更、取り下げ、通報証拠を追加。暫定仕様と公開条件は DATE_INVITATION_SPEC.md および DATE_INVITATION_STATE_MACHINE.md を参照。Phase 3～8の未解決項目は継続管理。
+
+## Phase 10 足あと・お気に入り
+
+Phase 10でDB・RPC・画面を追加。実機、本番運用、保存期間、正式なレート制限は継続管理する。

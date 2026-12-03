@@ -102,3 +102,7 @@ PR #17統合 293aef15cca586f4cdff55e29558210dae0ba8a9 を基点とする。ブ�
 ## Phase 9 非本番
 
 会話へのデートのお誘い、回答、変更、取り下げ、通報証拠を追加。暫定仕様と公開条件は DATE_INVITATION_SPEC.md および DATE_INVITATION_STATE_MACHINE.md を参照。Phase 3～8の未解決項目は継続管理。
+
+## Phase 10 足あと・お気に入り
+
+Phase 10の基点はPR #25統合コミット。PR #10の選択移植は [PR10_REUSE_REPORT.md](PR10_REUSE_REPORT.md)、次工程は [PHASE11_PLAN.md](PHASE11_PLAN.md) を参照。
