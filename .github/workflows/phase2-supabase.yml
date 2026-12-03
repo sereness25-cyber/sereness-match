@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
       - name: Hold the onboarding migration for forward testing
         if: matrix.migration-path == 'forward'
-        run: mv supabase/migrations/20261129050000_email_onboarding.sql supabase/migrations/20261129060000_account_security_summary.sql supabase/migrations/20261130070*.sql supabase/migrations/20261130080000_verification_workspace.sql supabase/migrations/20261203090*.sql supabase/migrations/20261203095000_matching_ui.sql supabase/migrations/20261203100000_messaging_workspace.sql supabase/migrations/20261203110000_date_invitations.sql supabase/migrations/20261204120000_member_activity.sql supabase/migrations/20261204130000_member_activity_guard.sql supabase/migrations/20261204140000_safety_session_and_blocks.sql supabase/migrations/20261204150000_profile_reports.sql supabase/migrations/20261204160000_report_case_management.sql "$RUNNER_TEMP/"
+        run: mv supabase/migrations/20261129050000_email_onboarding.sql supabase/migrations/20261129060000_account_security_summary.sql supabase/migrations/20261130070*.sql supabase/migrations/20261130080000_verification_workspace.sql supabase/migrations/20261203090*.sql supabase/migrations/20261203095000_matching_ui.sql supabase/migrations/20261203100000_messaging_workspace.sql supabase/migrations/20261203110000_date_invitations.sql supabase/migrations/20261204120000_member_activity.sql supabase/migrations/20261204130000_member_activity_guard.sql supabase/migrations/20261204140000_safety_session_and_blocks.sql supabase/migrations/20261204150000_profile_reports.sql supabase/migrations/20261204160000_report_case_management.sql supabase/migrations/20261204170000_support_inquiries.sql "$RUNNER_TEMP/"
       - name: Start isolated local Supabase and apply migrations
         env:
           MIGRATION_PATH: ${{ matrix.migration-path }}
@@ -101,7 +101,7 @@ jobs:
           supabase migration up --local
           mv "$RUNNER_TEMP/20261204120000_member_activity.sql" "$RUNNER_TEMP/20261204130000_member_activity_guard.sql" supabase/migrations/
           supabase migration up --local
-          mv "$RUNNER_TEMP/20261204140000_safety_session_and_blocks.sql" "$RUNNER_TEMP/20261204150000_profile_reports.sql" "$RUNNER_TEMP/20261204160000_report_case_management.sql" supabase/migrations/
+          mv "$RUNNER_TEMP/20261204140000_safety_session_and_blocks.sql" "$RUNNER_TEMP/20261204150000_profile_reports.sql" "$RUNNER_TEMP/20261204160000_report_case_management.sql" "$RUNNER_TEMP/20261204170000_support_inquiries.sql" supabase/migrations/
           supabase migration up --local
           supabase migration list --local
       - name: Verify Phase 10 preferences, footprints and favorites

@@ -29,7 +29,7 @@ const labels: Record<Screen,string> = {
   ageVerification:'年齢確認', identityVerification:'本人確認',
   likes:'いいね',messages:'メッセージ',sereness:'セレネス',
   matchFormation:'マッチング成立',
-  footprints:'足あと',favorites:'お気に入り',memberSettings:'各種設定',blocks:'安全・安心設定（ブロック）',reportHistory:'通報履歴',
+  footprints:'足あと',favorites:'お気に入り',memberSettings:'各種設定',blocks:'安全・安心設定（ブロック）',reportHistory:'通報履歴',inquiries:'お問い合わせ',
 }
 const password = (label: string, name = 'password', fresh = false) =>
   '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
@@ -97,7 +97,7 @@ export async function mountEmailAuth(
   let searchScroll=0
   let profileOrigin:'home'|'profileBrowse'|'likes'|'messages'|ActivityMode='profileBrowse'
   let unmountActivity:(()=>void)|undefined
-  const activityMode=(value:Screen):value is ActivityMode=>value==='footprints'||value==='favorites'||value==='memberSettings'||value==='blocks'||value==='reportHistory'
+  const activityMode=(value:Screen):value is ActivityMode=>value==='footprints'||value==='favorites'||value==='memberSettings'||value==='blocks'||value==='reportHistory'||value==='inquiries'
   let unmountDiscovery:(()=>void)|undefined
   const tabs=['home','profileBrowse','likes','messages','sereness','mypage'] as const
   type Tab=typeof tabs[number]
@@ -188,7 +188,7 @@ export async function mountEmailAuth(
         '<nav><button type="button" data-room="'+escapeProfile(formation.conversation_id)+'">メッセージを送る</button>'+
         '<button type="button" data-screen="likes">マッチング一覧へ</button></nav>':'')+
       (next==='mypage' ? '<p data-member-badges></p><nav>'+nav('profileOwn')+nav('profileEdit')+nav('ageVerification')+
-        nav('identityVerification')+nav('footprints')+nav('favorites')+nav('memberSettings')+nav('blocks')+nav('reportHistory')+nav('security')+'</nav>' : '')+
+        nav('identityVerification')+nav('footprints')+nav('favorites')+nav('memberSettings')+nav('blocks')+nav('reportHistory')+nav('inquiries')+nav('security')+'</nav>' : '')+
       (activityMode(next)?'<div data-member-activity></div>':'')+
       (verificationScreens.has(next)?'<div data-verification></div>':'')+
       (next==='profileEdit' && profile ? profileEditor(profile,photoPanel)+

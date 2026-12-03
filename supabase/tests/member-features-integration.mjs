@@ -336,3 +336,23 @@ denied(await get(reportOperator,'read_report_evidence',{p_report:profileReport,p
 assert.equal(sql("select count(*) from public.audit_logs where report_id="+id(profileReport)+
   " and action in ('report_status','report_assignment','report_evidence_read')"),'4')
 
+
+
+const inquiryInput={p_operation:randomUUID(),p_category:'account',p_subject:'Fictional subject',p_body:'Fictional inquiry'}
+const inquiry=ok(await get(favoriteActor,'submit_support_inquiry',inquiryInput))
+assert.equal(ok(await get(favoriteActor,'submit_support_inquiry',inquiryInput)),inquiry)
+assert.deepEqual(ok(await get(favoriteTarget,'get_my_support_inquiries')),[])
+denied(await get(viewer,'get_my_support_inquiries'))
+denied(await get(favoriteTarget,'answer_support_inquiry',{p_id:inquiry,p_answer:'Unpermitted'}))
+sql("insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code in ('support.inquiries.list','support.inquiries.answer')")
+const inquiryQueue=ok(await get(reportOperator,'list_support_inquiries'))
+assert.ok(inquiryQueue.some(item=>item.id===inquiry))
+const answers=await Promise.all(['First answer','Second answer'].map(p_answer=>
+  get(reportOperator,'answer_support_inquiry',{p_id:inquiry,p_answer})))
+assert.equal(answers.filter(item=>!item.error).length,1)
+assert.equal(answers.find(item=>item.error).error.code,'42501')
+const memberInquiry=ok(await get(favoriteActor,'get_my_support_inquiries'))[0]
+assert.equal(memberInquiry.status,'answered')
+assert.ok(['First answer','Second answer'].includes(memberInquiry.answer))
+

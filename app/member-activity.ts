@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { escapeProfile as esc } from './member-profile'
 
-export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'|'reportHistory'
+export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'|'reportHistory'|'inquiries'
 type Peer={user_id:string;nickname:string;prefecture?:string;age?:number;photo_id?:string}
 type Entry={peer:Peer;at?:string}
 type Page={items:Entry[];cursor:{at:string;user:string}|null;unlimited?:boolean}
@@ -12,6 +12,7 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
   const controller=new AbortController()
   const urls=new Set<string>()
   const rows=new Map<string,Entry>()
+  let inquiryRequest:{fingerprint:string;id:string}|undefined
   const blocked=new Map<string,string>()
   let cursor:Page['cursor']=null
   let pending=false
@@ -70,6 +71,23 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
         status.textContent=''
         return
       }
+      if(mode==='inquiries'){
+        const items=await call<{subject:string;status:string;answer:string|null}[]>('get_my_support_inquiries')
+        if(controller.signal.aborted)return
+        const labels:Record<string,string>={received:'受付済み',reviewing:'対応中',answered:'回答済み',closed:'完了'}
+        const options={account:'アカウント',age:'年齢確認',identity:'本人確認',payment:'決済',points:'ポイント',
+          matching:'マッチング',messages:'メッセージ',booking:'店舗予約',events:'イベント',support:'婚活サポート',abuse:'不正利用',other:'その他'}
+        content.innerHTML='<form data-support-inquiry><label>カテゴリー<select name="category">'+
+          Object.entries(options).map(([code,label])=>'<option value="'+code+'">'+label+'</option>').join('')+
+          '</select></label><label>件名<input required maxlength="100" name="subject"></label>'+
+          '<label>お問い合わせ内容<textarea required maxlength="2000" name="body"></textarea></label>'+
+          '<button>送信を確認する</button></form><h3>お問い合わせ履歴</h3>'+
+          (items.length?items.map(item=>'<article><h4>'+esc(item.subject)+'</h4><p>'+
+            esc(labels[item.status]??'受付済み')+'</p>'+(item.answer?'<p>'+esc(item.answer)+'</p>':'')+'</article>').join(''):
+            '<p>お問い合わせはありません。</p>')
+        status.textContent=''
+        return
+      }
       if(mode==='reportHistory'){
         const items=await call<{at:string;type:string;status:string}[]>('get_my_report_history')
         if(controller.signal.aborted||refreshQueued)return
@@ -108,7 +126,7 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
     }
   }
   const refresh=()=>{
-    if(mode==='memberSettings')return
+    if(mode==='memberSettings'||mode==='inquiries')return
     rows.clear();cursor=null;release();content.replaceChildren();more.hidden=true
     if(pending){refreshQueued=true;return}
     void load()
@@ -116,6 +134,24 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
   more.addEventListener('click',()=>void load(true))
   root.addEventListener('submit',event=>{
     const form=event.target
+    if(form instanceof HTMLFormElement&&form.hasAttribute('data-support-inquiry')){
+      event.preventDefault()
+      if(pending||!window.confirm('この内容でお問い合わせを送信しますか？'))return
+      const values=new FormData(form)
+      const button=form.querySelector('button')!
+      const details={p_category:String(values.get('category')),p_subject:String(values.get('subject')),p_body:String(values.get('body'))}
+      const fingerprint=JSON.stringify(details)
+      if(inquiryRequest?.fingerprint!==fingerprint)inquiryRequest={fingerprint,id:crypto.randomUUID()}
+      pending=true;button.disabled=true
+      void call('submit_support_inquiry',{...details,p_operation:inquiryRequest.id}).then(()=>{
+        pending=false;inquiryRequest=undefined
+        return load().then(()=>{if(!controller.signal.aborted)status.textContent='お問い合わせを受け付けました。'})
+      }).catch(()=>{
+        pending=false;button.disabled=false
+        if(!controller.signal.aborted)status.textContent='送信できませんでした。同じ内容で再試行できます。'
+      })
+      return
+    }
     if(!(form instanceof HTMLFormElement)||!form.hasAttribute('data-activity-settings'))return
     event.preventDefault()
     if(pending)return
