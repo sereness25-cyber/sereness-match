@@ -296,3 +296,43 @@ assert.ok(reportHistory.every(item=>!('target' in item)&&!('snapshot' in item)&&
 assert.deepEqual(ok(await get(favoriteTarget,'get_my_report_history')),[])
 denied(await favoriteActor.client.from('report_evidence').select('*'))
 denied(await get(viewer,'get_my_report_history'))
+
+
+for(const [rpc,args] of [
+  ['discover_members',{}],['like_overview',{}],['chat_threads',{}],['chat_unread_total',{}],
+  ['date_invitation_list',{}],['get_footprints',{}],['get_favorites',{}],['get_notification_settings',{}],
+]){
+  denied(await get(viewer,rpc,args), rpc+' rejects a revoked session')
+}
+const reportOperator=await fixture('report-operator')
+const operatorId=randomUUID()
+const reportRole=randomUUID()
+sql("insert into public.admin_roles(id,code,name) values ("+id(reportRole)+",'fictional-report-role','Fictional'); "+
+  "insert into public.admins(id,auth_user_id,display_name,role_id,is_active) values ("+
+    [id(operatorId),id(reportOperator.id),"'Fictional'",id(reportRole),'true'].join(',')+"); "+
+  "insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id from public.admin_permissions "+
+    "where code in ('reports.list','reports.assign','reports.status','reports.evidence.read')")
+denied(await get(favoriteActor,'list_report_cases'))
+const queue=ok(await get(reportOperator,'list_report_cases',{p_type:'profile'}))
+const entry=queue.find(row=>row.id===profileReport)
+assert.ok(entry)
+assert.ok(!('snapshot' in entry)&&!('reporter_id' in entry))
+denied(await get(reportOperator,'read_report_evidence',{p_report:profileReport,p_reason:'Fixture before assignment'}))
+const assign={p_id:profileReport,p_action:'assign',p_expected:entry.created_at,p_reason:'Fixture assignment',p_assignee:operatorId}
+const assignment=await Promise.all([get(reportOperator,'manage_report_case',assign),get(reportOperator,'manage_report_case',assign)])
+assert.equal(assignment.filter(item=>!item.error).length,1)
+assert.equal(assignment.find(item=>item.error)?.error.code,'40001')
+const assignedAt=assignment.find(item=>!item.error).data
+const evidence=ok(await get(reportOperator,'read_report_evidence',{p_report:profileReport,p_reason:'Fixture after assignment'}))
+assert.equal(evidence.length,1)
+assert.equal(evidence[0].snapshot.nickname,'Fictional')
+const changedAt=ok(await get(reportOperator,'manage_report_case',{
+  p_id:profileReport,p_action:'status',p_expected:assignedAt,p_reason:'Fixture review',p_status:'reviewing',
+}))
+ok(await get(reportOperator,'manage_report_case',{
+  p_id:profileReport,p_action:'assign',p_expected:changedAt,p_reason:'Fixture unassignment',
+}))
+denied(await get(reportOperator,'read_report_evidence',{p_report:profileReport,p_reason:'Fixture after unassignment'}))
+assert.equal(sql("select count(*) from public.audit_logs where report_id="+id(profileReport)+
+  " and action in ('report_status','report_assignment','report_evidence_read')"),'4')
+
