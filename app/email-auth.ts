@@ -141,8 +141,8 @@ export async function mountEmailAuth(
     unmountPhotos?.()
     unmountPhotos=undefined
     screen = next
-    main.scrollTop=0
     const form = forms[next]
+    const memberShell=isTab(next)||profileScreens.has(next)||verificationScreens.has(next)||next==='security'||next==='changePassword'
     const routes = next==='login'
       ? '<nav>'+nav('forgot')+nav('resend')+nav('register')+'</nav><div class="auth-providers">'+
         (available('google')
@@ -154,7 +154,8 @@ export async function mountEmailAuth(
         '<button type="button" disabled>LINEで続ける（利用準備中）</button></div>'
       : next==='changePassword' ? '<nav>'+nav('security')+'</nav>'
         : ['register','forgot','resend'].includes(next) ? '<nav>'+nav('login')+'</nav>' : ''
-    section.innerHTML = '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
+    section.innerHTML = (memberShell?'<div class="member-scroll">':'')+
+      '<img src="./icon.svg" alt="" width="52" height="52"><h2>'+labels[next]+'</h2>'+
       '<p class="auth-feedback" aria-live="polite"></p>'+
       (form ? '<form>'+form+'<button type="submit">'+(submit[next] ?? labels[next])+'</button></form>' : '')+
       (next==='home' ? '<div class="discovery-heading"><strong>Sereness Match</strong><button type="button" disabled>通知（準備中）</button></div><p>'+
@@ -179,8 +180,8 @@ export async function mountEmailAuth(
       (next==='security' ? securityPanel() : '')+
       (['home','onboarding','recover','suspended','withdrawn'].includes(next)
         ? exitButton : '')+routes+notices+
-      (isTab(next)||profileScreens.has(next)||verificationScreens.has(next)||next==='security'||next==='changePassword'
-        ? '<nav class="member-tabs" aria-label="メインメニュー">'+tabs.map(item=>
+      (memberShell
+        ? '</div><nav class="member-tabs" aria-label="メインメニュー">'+tabs.map(item=>
           '<button type="button" data-screen="'+item+'"'+(item===activeTab?' aria-current="page"':'')+'>'+labels[item]+'</button>').join('')+'</nav>':'')
     const discovery=section.querySelector<HTMLElement>('[data-discovery]')
     if(discovery) unmountDiscovery=mountDiscovery(discovery,client,next==='home',search,value=>{search=value},searchScroll)
@@ -286,7 +287,7 @@ export async function mountEmailAuth(
     if (next) markDirty(false)
     if (button.dataset.profilePeer) {
       profileOrigin=screen==='home'?'home':'profileBrowse'
-      if(profileOrigin==='profileBrowse')searchScroll=main.scrollTop
+      if(profileOrigin==='profileBrowse')searchScroll=section.querySelector('.member-scroll')?.scrollTop??0
       history.pushState({serenessProfile:true},'',location.pathname)
       void openProfile('profilePeer',button.dataset.profilePeer)
     }

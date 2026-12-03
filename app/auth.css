@@ -22,12 +22,14 @@
 .auth-card [data-verification-preview] { max-width:100%; max-height:24rem; object-fit:contain; }
 body:has(.member-tabs) { overflow:hidden; }
 #app:has(.member-tabs) { max-width:46rem; height:100dvh; min-height:0; }
-#app:has(.member-tabs) > main { box-sizing:border-box; height:calc(100dvh - 3.5rem - env(safe-area-inset-bottom));
-  overflow:auto; overscroll-behavior:contain; }
-.auth-card:has(.member-tabs) { max-width:44rem; }
-.member-tabs { position:fixed; z-index:2; left:50%; bottom:0; transform:translateX(-50%); width:min(100%,46rem);
-  min-height:3.5rem;
-  display:grid!important; grid-template-columns:repeat(6,minmax(0,1fr)); gap:0!important; background:#fff8ef;
+#app:has(.member-tabs) > main { height:100%; padding:0; }
+#app:has(.member-tabs) > main > :not(.auth-card) { display:none; }
+.auth-card:has(.member-tabs) { display:flex; flex-direction:column; width:100%; height:100%;
+  box-sizing:border-box; margin:0; padding:0; border-radius:0; }
+.member-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+  padding: max(1rem,env(safe-area-inset-top)) clamp(1rem,4vw,2rem) 1.5rem; }
+.auth-card .member-tabs { flex:none; width:100%; margin:0; min-height:3.5rem;
+  grid-template-columns:repeat(6,minmax(0,1fr)); gap:0; background:#fff8ef;
   box-shadow:0 -.2rem 1rem #59402b22; padding:0 0 env(safe-area-inset-bottom); }
 .auth-card .member-tabs button { border-radius:0; background:transparent; color:#533e30; font-size:clamp(.67rem,2.4vw,.94rem);
   padding:.9rem .13rem; min-height:3.2rem; }
