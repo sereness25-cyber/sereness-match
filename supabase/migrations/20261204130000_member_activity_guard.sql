@@ -40,18 +40,23 @@ begin
 end;
 $$;
 
-create function member_private.assert_activity_block_boundary(actor uuid, target uuid) returns void
+create function member_private.activity_block_boundary(actor uuid, target uuid) returns timestamptz
+language sql stable set search_path='' as $$
+  select changed_at from member_private.activity_block_boundaries
+  where first_user=least(actor,target) and second_user=greatest(actor,target);
+$$;
+
+create function member_private.assert_activity_block_boundary(actor uuid, target uuid, initial_boundary timestamptz) returns void
 language plpgsql set search_path='' as $$
 begin
-  if exists (select 1 from member_private.activity_block_boundaries
-    where first_user=least(actor,target) and second_user=greatest(actor,target)
-      and changed_at>=statement_timestamp()) then
+  if member_private.activity_block_boundary(actor,target) is distinct from initial_boundary then
     raise exception 'profile unavailable' using errcode='42501';
   end if;
 end;
 $$;
 revoke all on function member_private.lock_activity_session(uuid),
-  member_private.assert_activity_block_boundary(uuid,uuid) from public, anon, authenticated;
+  member_private.activity_block_boundary(uuid,uuid),
+  member_private.assert_activity_block_boundary(uuid,uuid,timestamptz) from public, anon, authenticated;
 
 create policy profiles_active_session on public.profiles as restrictive for select to authenticated
 using ((select member_private.chat_session_valid()));
@@ -99,12 +104,13 @@ $$;
 create or replace function public.record_footprint(p_target uuid) returns void
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=member_private.settings_actor();
+  initial_boundary timestamptz:=member_private.activity_block_boundary(actor,p_target);
 begin
   if p_target=actor then return; end if;
   perform member_private.lock_exchange(actor,p_target);
   perform member_private.settings_actor();
   perform member_private.lock_activity_session(actor);
-  perform member_private.assert_activity_block_boundary(actor,p_target);
+  perform member_private.assert_activity_block_boundary(actor,p_target,initial_boundary);
   perform user_id from public.profiles where user_id=p_target for share;
   if not member_private.exchange_profile_visible(actor,p_target) then
     raise exception 'profile unavailable' using errcode='42501';
@@ -120,11 +126,12 @@ $$;
 create or replace function public.add_favorite(p_target uuid) returns void
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=member_private.settings_actor();
+  initial_boundary timestamptz:=member_private.activity_block_boundary(actor,p_target);
 begin
   perform member_private.lock_exchange(actor,p_target);
   perform member_private.settings_actor();
   perform member_private.lock_activity_session(actor);
-  perform member_private.assert_activity_block_boundary(actor,p_target);
+  perform member_private.assert_activity_block_boundary(actor,p_target,initial_boundary);
   perform user_id from public.profiles where user_id=p_target for share;
   if not member_private.exchange_profile_visible(actor,p_target) then
     raise exception 'profile unavailable' using errcode='42501';
@@ -138,11 +145,12 @@ $$;
 create or replace function public.remove_favorite(p_target uuid) returns void
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=member_private.settings_actor();
+  initial_boundary timestamptz:=member_private.activity_block_boundary(actor,p_target);
 begin
   perform member_private.lock_exchange(actor,p_target);
   perform member_private.settings_actor();
   perform member_private.lock_activity_session(actor);
-  perform member_private.assert_activity_block_boundary(actor,p_target);
+  perform member_private.assert_activity_block_boundary(actor,p_target,initial_boundary);
   delete from public.favorites where user_id=actor and target_user_id=p_target;
 end;
 $$;
