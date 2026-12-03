@@ -10,6 +10,35 @@ create table member_private.like_receipts (
 );
 alter table member_private.like_receipts enable row level security;
 
+create table member_private.matching_events (
+  event_type text not null check(event_type in ('like_received','message_like_received','match_created')),
+  entity_id uuid not null,
+  recipient_id uuid not null references public.accounts(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key(event_type,entity_id,recipient_id)
+);
+alter table member_private.matching_events enable row level security;
+create function member_private.queue_matching_event() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  if tg_table_name='likes' then
+    insert into member_private.matching_events(event_type,entity_id,recipient_id)
+    values(case when new.like_type='message' then 'message_like_received' else 'like_received' end,new.id,new.receiver_id)
+    on conflict do nothing;
+  else
+    insert into member_private.matching_events(event_type,entity_id,recipient_id)
+    values('match_created',new.id,new.user_a_id),('match_created',new.id,new.user_b_id)
+    on conflict do nothing;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function member_private.queue_matching_event() from public,anon,authenticated;
+create trigger matching_like_queued after insert on public.likes
+  for each row execute function member_private.queue_matching_event();
+create trigger matching_pair_queued after insert on public.matches
+  for each row when (new.status='active') execute function member_private.queue_matching_event();
+
 create function member_private.exchange_profile_visible(viewer uuid, peer uuid) returns boolean
 language sql stable security definer set search_path='' as $$
   select member_private.discovery_ready(viewer) and member_private.discovery_ready(peer)

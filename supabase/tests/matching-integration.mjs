@@ -101,6 +101,12 @@ assert.deepEqual(y,z)
 if(phase7){
   assert.equal((await overview(alice,bob.id)).relationship,'matched')
   assert.equal((await listLikes(alice,'matched')).items[0].conversation_id,x.conversation_id)
+  assert.equal(query('select count(*) from member_private.matching_events where entity_id='+uuid(forward)
+    +" and event_type='like_received'"),'1')
+  assert.equal(query('select count(*) from member_private.matching_events where entity_id='+uuid(reverse)
+    +" and event_type='message_like_received'"),'1')
+  assert.equal(query('select count(*) from member_private.matching_events where entity_id='+uuid(x.match_id)
+    +" and event_type='match_created'"),'2')
 }
 assert.equal(query('select count(*) from public.conversations where match_id='+uuid(x.match_id)),'1')
 assert.equal(query('select count(*) from public.conversation_members where conversation_id='+uuid(x.conversation_id)),'2')
