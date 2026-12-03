@@ -143,3 +143,41 @@ if (migration) {
   assert.equal((await put()).status,404)
   assert.equal((await (await access(alice)).json()).length,6)
 }
+
+if(execFileSync('psql',[db,'-At','-c',
+  "select (to_regprocedure('public.discover_members(jsonb,text,text,integer,uuid)') is not null)::text"],
+{encoding:'utf8'}).trim()==='true') {
+  const browse=(client,params={})=>client.rpc('discover_members',params)
+  const expectItems=async(client,params={})=>resultRows(await browse(client,params),'search result')
+  const actorSql=statement=>execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',statement],{stdio:'ignore'})
+  denied(await browse(anonymous),'anonymous discovery denied')
+  denied(await browse(suspended.client),'suspended discovery denied')
+  denied(await browse(bob.client,{filters:{height_min:120}}),'no advanced search entitlement')
+  assert.equal((await browse(bob.client,{filters:{birth_date:'1990-01-01'}})).error?.code,'22023')
+  assert.equal((await browse(bob.client,{filters:{age_min:45,age_max:20}})).error?.code,'22023')
+  assert.equal((await browse(bob.client,{page_size:25})).error?.code,'22023')
+  assert.equal((await browse(bob.client,{cursor_token:randomUUID()})).error?.code,'22023')
+  actorSql("insert into public.entitlements(user_id,feature_code,source) values ('"+bob.id+"','unlock_advanced_search','subscription')")
+  actorSql("update public.profiles set visibility='public' where user_id='"+unverified.id+"'")
+  actorSql("update public.account_private set relationship_purpose='dating',marital_history='never',"+
+    "profile_public_fields=array_append(profile_public_fields,'purpose') where user_id='"+alice.id+"'")
+  const combined=await expectItems(bob.client,{filters:{purpose:'dating',hobbies:'Reading',height_min:155}})
+  assert.equal(combined.items[0]?.user_id,alice.id)
+  assert.ok(!('birth_date' in combined.items[0]) && !('occupation' in combined.items[0]))
+  assert.equal((await expectItems(bob.client,{filters:{occupation:'Private fixture'}})).items.length,0)
+  assert.equal((await expectItems(bob.client,{filters:{marital_history:'never'}})).items.length,0)
+  const first=await expectItems(bob.client,{page_size:1,ordering:'newest'})
+  assert.ok(first.next_cursor)
+  assert.equal((await browse(alice.client,{page_size:1,ordering:'newest',cursor_token:first.next_cursor})).error?.code,'22023')
+  assert.equal((await browse(bob.client,{page_size:1,ordering:'region',cursor_token:first.next_cursor})).error?.code,'22023')
+  const second=await expectItems(bob.client,{page_size:1,ordering:'newest',cursor_token:first.next_cursor})
+  assert.notEqual(first.items[0].user_id,second.items[0].user_id)
+  assert.equal(second.next_cursor,null)
+  resultRows(await alice.client.rpc('block_member',{p_target:bob.id}),'block peer')
+  assert.ok(!(await expectItems(bob.client)).items.some(item=>item.user_id===alice.id))
+  assert.ok(!(await expectItems(alice.client)).items.some(item=>item.user_id===bob.id))
+  resultRows(await alice.client.rpc('unblock_member',{p_target:bob.id}),'unblock peer')
+  actorSql("update public.accounts set registration_completed=false where id='"+unverified.id+"'")
+  denied(await browse(unverified.client),'unfinished member discovery denied')
+  assert.ok(!(await expectItems(bob.client)).items.some(item=>item.user_id===unverified.id))
+}
