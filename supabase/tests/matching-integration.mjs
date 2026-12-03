@@ -46,6 +46,7 @@ const rows=(user,table)=>user.client.from(table).select('*')
 const send=(user,id,body='架空の本文',request=randomUUID())=>
   rpc(user,'send_text_message',{p_thread:id,p_body:body,p_request:request})
 const phase7=query("select (to_regprocedure('public.like_overview(uuid)') is not null)::text")==='true'
+const phase8=query("select (to_regprocedure('public.chat_history(uuid,uuid,integer)') is not null)::text")==='true'
 const overview=async(user,peer)=>ok(await rpc(user,'like_overview',peer?{peer}:{}),'overview')
 const listLikes=async(user,tab,params={})=>ok(await rpc(user,'list_member_likes',{tab,...params}),'like list')
 
@@ -124,6 +125,32 @@ assert.equal((await like(alice,reviewer)).error?.code,'P0001','exhausted quota')
 const thread=x.conversation_id
 const req=randomUUID()
 const message=ok(await send(bob,thread,'架空の証拠',req),'participant writes')
+if(phase8){
+  denied(await anon.rpc('chat_history',{thread}),'anonymous history')
+  denied(await rpc(outsider,'chat_history',{thread}),'nonparticipant history')
+  denied(await rpc(outsider,'mark_chat_seen',{thread,message_ids:[message]}),'nonparticipant receipt')
+  assert.equal((await rpc(alice,'chat_history',{thread,before_message:randomUUID()})).error?.code,'22023')
+  const list=ok(await rpc(alice,'chat_threads',{}),'thread list')
+  assert.equal(list.items[0].unread,1)
+  assert.equal(list.items[0].preview,'架空の証拠')
+  assert.equal(ok(await rpc(bob,'chat_unread_total',{}),'sender unread'),0)
+  const history=ok(await rpc(alice,'chat_history',{thread}),'participant history')
+  assert.deepEqual(history.items.map(item=>[item.id,item.mine]),[[message,false]])
+  assert.ok(!('seen_at' in history.items[0]))
+  ok(await rpc(alice,'mark_chat_seen',{thread,message_ids:[message]}),'recipient marks one row')
+  assert.equal(ok(await rpc(alice,'chat_unread_total',{}),'recipient unread'),0)
+  assert.equal((await send(bob,thread,'<script>fixture</script>')).error?.code,'22023')
+  assert.equal(query("select count(*) from member_private.matching_events where event_type='message_received' and entity_id="+uuid(message)),'1')
+  const device=createClient(api,key,options)
+  const deviceAuth=ok(await device.auth.signInWithPassword({email:'c-alice@example.com',password}),'second device')
+  const token=deviceAuth.session.access_token
+  ok(await device.auth.signOut({scope:'local'}),'revoke second device')
+  const headers={apikey:key,Authorization:'Bearer '+token,'Content-Type':'application/json'}
+  const replay=await fetch(api+'/rest/v1/rpc/chat_history',{method:'POST',headers,body:JSON.stringify({thread})})
+  assert.equal(replay.status,403,'revoked session JWT cannot read chat')
+  const rest=await fetch(api+'/rest/v1/messages?conversation_id=eq.'+thread,{headers})
+  assert.deepEqual(await rest.json(),[],'revoked session JWT cannot read raw messages')
+}
 assert.equal(ok(await send(bob,thread,'架空の証拠',req),'message retry'),message)
 assert.deepEqual(ok(await rows(alice,'messages'),'participant read').map(r=>r.id),[message])
 assert.deepEqual(ok(await rows(outsider,'messages'),'outsider reads no rows'),[])

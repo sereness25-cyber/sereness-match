@@ -52,3 +52,11 @@ body:has(.member-tabs) { overflow:hidden; }
 .like-photo img { width:100%; height:100%; object-fit:cover; }
 .like-unread { margin-inline-start:.2rem; background:#834b42; color:white; border-radius:.7rem; padding:0 .25rem; }
 .like-formation { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; }
+.chat-log { overflow:auto; max-height:min(50dvh,29rem); min-height:6rem; list-style:none; padding:.5rem;
+  display:flex; flex-direction:column; gap:.55rem; background:#f7eee4; border-radius:.7rem; }
+.chat-log li { align-self:flex-start; max-width:85%; background:#fffefa; border-radius:.65rem; padding:.55rem .7rem; }
+.chat-log li.mine { align-self:flex-end; background:#e7d7c8; }
+.chat-log p,.chat-thread span { white-space:pre-wrap; overflow-wrap:anywhere; }
+.auth-card .chat-log button { display:block; min-height:2rem; padding:.2rem .5rem; margin-top:.15rem; }
+.chat-thread button { display:grid; width:100%; gap:.25rem; text-align:left; margin:.35rem 0; }
+.chat-actions { display:flex; flex-wrap:wrap; gap:.5rem; margin:.6rem 0; }
