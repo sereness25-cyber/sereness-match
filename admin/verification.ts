@@ -11,7 +11,7 @@ type RequestRow = {id:string;user_id:string;nickname:string|null;verification_ty
   status:string;assigned_admin_id:string|null;submitted_at:string;updated_at:string}
 type Queue = { reviewer:string;can_assign:boolean;counts:Record<string,number>;requests:RequestRow[] }
 type Detail = { id:string;user_id:string;type:string;status:string;submitted_at:string;document_type:string;birth_date:string|null;
-  documents:string[];history:{created_at:string;after_status:string;member_reason:string|null;internal_code:string|null}[] }
+  documents:string[];deletable:string[];history:{created_at:string;after_status:string;member_reason:string|null;internal_code:string|null}[] }
 
 export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) {
   if(!key.startsWith('sb_publishable_')) {
@@ -88,6 +88,8 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
       (detail.type==='age'?'<p>登録生年月日 '+esc(detail.birth_date??'未登録')+'</p>':'')+
       '<div>'+detail.documents.map(doc=>'<button type="button" data-review-image="'+esc(doc)+'" data-request="'+esc(id)+'">書類を表示</button>')
         .join('')+'</div><div data-review-image-panel></div>'+
+      detail.deletable.map(doc=>'<form data-review-mutation="delete" data-request="'+esc(id)+'" data-document="'+esc(doc)+'">'+
+        '<button>架空書類を削除・再試行 '+esc(doc)+'</button></form>').join('')+
       (row.status==='under_review'?'<form data-review-mutation="decision" data-request="'+esc(id)+'">'+
         '<label>審査結果<select name="status" required>'+options({'':'選択してください',approved:'承認',rejected:'否認',resubmit_required:'再提出依頼'})+
         '</select></label><label>会員向け理由<select name="member_reason">'+options({'':'選択してください',...verificationReasons})+
@@ -159,8 +161,10 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
         filters=data
         await list()
       } else if(operation && form.dataset.request && idPattern.test(form.dataset.request)) {
-        await get(operation,{request:form.dataset.request},{
-          ...data,reason:'queue_assignment',checks:data.checks==='on',
+        const query:Record<string,string>={request:form.dataset.request}
+        if(form.dataset.document) query.document=form.dataset.document
+        await get(operation,query,{
+          ...data,reason:operation==='delete'?'retention':'queue_assignment',checks:data.checks==='on',
           internal_code:data.internal_code||null,
         })
         await list()
