@@ -219,6 +219,11 @@ if(phase9){
   assert.equal(query('select count(*) from public.report_evidence where report_id='+uuid(reportId)
     +" and evidence_type='date_invitation'"),'1')
   denied(await rpc(bob,'read_report_evidence',{p_report:reportId,p_reason:'確認'}),'other participant cannot fetch evidence')
+  query('update public.reports set assigned_admin_id=(select id from public.admins where auth_user_id='+uuid(reviewer.id)+') where id='+uuid(reportId))
+  const evidence=ok(await rpc(reviewer,'read_report_evidence',{p_report:reportId,p_reason:'確認'}),'assigned reviewer gets invitation evidence')
+  assert.equal(evidence[0].message_id,null)
+  assert.equal(evidence[0].snapshot.invitation.status,'cancelled')
+  assert.equal(evidence[0].snapshot.history.length,8)
 }
 if(phase7)assert.equal((await listLikes(bob,'matched')).items.length,0)
 if(racingMessage.error) denied(racingMessage,'message lost race to block')

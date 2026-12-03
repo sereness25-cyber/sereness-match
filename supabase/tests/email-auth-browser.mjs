@@ -241,6 +241,16 @@ export async function exerciseEmailAuth(browser, origin) {
       p_request:randomUUID(),p_id:invitation.id,p_revision:invitation.revision,p_payload:{at:invitation.offer.dates[0]}})).error)
     await page.getByText(/デートのお誘い · 承認済み/).waitFor()
     await page.getByText(/承認で予約は確定しません/).waitFor()
+    await page.getByRole('button',{name:'日程変更を申請'}).click()
+    await page.getByLabel('候補日時1（日本時間）',{exact:true}).fill(new Date(Date.now()+345600000).toISOString().slice(0,16))
+    await page.getByRole('button',{name:'内容を確認する'}).click()
+    await page.getByText('変更前',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'この内容で送る'}).click()
+    await page.getByText(/デートのお誘い · 変更申請中/).waitFor()
+    const change=(await sender.rpc('date_invitation_list',{p_thread:thread.data.id})).data.items[0]
+    assert.ok(!(await sender.rpc('date_invitation_action',{p_thread:thread.data.id,p_kind:'reject_change',
+      p_request:randomUUID(),p_id:change.id,p_revision:change.revision})).error)
+    await page.getByText(/デートのお誘い · 承認済み/).waitFor()
     await page.getByRole('button',{name:'会話一覧へ',exact:true}).click()
     await page.getByRole('button',{name:/Fixture Normal.*別の端末からの架空メッセージ/}).waitFor()
     await page.getByRole('button',{name:'デート予定を開く'}).click()

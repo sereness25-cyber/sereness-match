@@ -123,8 +123,13 @@ begin
       and (p_thread is null or d.conversation_id=p_thread);
     if not found then raise exception 'invalid date cursor' using errcode='22023'; end if;
   end if;
-  with page as (select d from member_private.date_invitations d
-    where me in (d.sender_id,d.receiver_id) and member_private.can_read_conversation(d.conversation_id)
+  with allowed_threads as materialized (
+    select cm.conversation_id from public.conversation_members cm
+    where cm.user_id=me and (p_thread is null or cm.conversation_id=p_thread)
+      and member_private.can_read_conversation(cm.conversation_id)
+  ), page as (select d from member_private.date_invitations d
+    join allowed_threads allowed on allowed.conversation_id=d.conversation_id
+    where me in (d.sender_id,d.receiver_id)
       and (p_thread is null or d.conversation_id=p_thread) and (p_id is null or d.id=p_id)
       and (p_after is null or (d.created_at,d.id)<(anchor,p_after))
       and case p_scope when 'received' then d.receiver_id=me when 'sent' then d.sender_id=me
@@ -253,7 +258,8 @@ begin
   if not found or me not in (d.sender_id,d.receiver_id) then raise exception 'report unavailable' using errcode='42501'; end if;
   peer:=case when me=d.sender_id then d.receiver_id else d.sender_id end;
   perform member_private.lock_exchange(me,peer);
-  if not member_private.discovery_ready(me) then raise exception 'report unavailable' using errcode='42501'; end if;
+  if not member_private.discovery_ready(me) or not member_private.chat_session_valid()
+    then raise exception 'report unavailable' using errcode='42501'; end if;
   select * into d from member_private.date_invitations where id=p_id for share;
   select id into report from public.reports where reporter_id=me and target_type='date_invitation' and target_id=p_id limit 1;
   if report is not null then return report; end if;
