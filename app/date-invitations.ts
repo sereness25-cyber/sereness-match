@@ -208,7 +208,7 @@ export function mountDateInvitations(container:HTMLElement,client:SupabaseClient
     if(action==='block'&&d.peer){
       if(!window.confirm('相手をブロックすると、お互いの交流が制限されます。相手には通知されません。続けますか？'))return
       busy=true;control.disabled=true
-      void client.rpc('block_member',{p_target:d.peer.user_id}).abortSignal(stop.signal).then(({error})=>{
+      void Promise.resolve(client.rpc('block_member',{p_target:d.peer.user_id}).abortSignal(stop.signal)).then(({error})=>{
         if(error){say('ブロックできませんでした。');return}
         model.clear();paint();say('ブロックしました。')
       },()=>say('通信に失敗しました。')).finally(()=>{busy=false;control.disabled=false;void refresh(false,true)})
