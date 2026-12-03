@@ -14,7 +14,7 @@ const opts=(values:Record<string,string>,current='')=>Object.entries(values).map
   '<option value="'+esc(key)+'"'+(key===current?' selected':'')+'>'+esc(label)+'</option>').join('')
 type Offer={activity:string;activity_other:string;place_type:string;place:string;note:string;dates:string[];at?:string}
 type Invitation={id:string;thread:string;mine:boolean;status:string;revision:number;offer:Offer;confirmed:Offer|null;
-  change_offer:Offer|null;change_mine:boolean;peer:{nickname:string}|null;unread:number}
+  change_offer:Offer|null;change_mine:boolean;peer:{nickname:string;user_id:string}|null;unread:number}
 type List={items:Invitation[];next_cursor:string|null}
 const present=(offer:Offer)=>'<p>'+esc(offer.activity==='other'?offer.activity_other:activities[offer.activity])+' · '+esc(offer.place)+'</p>'+
   '<p>'+(offer.at?[offer.at]:offer.dates).map(value=>esc(date.format(new Date(value)))).join(' ／ ')+'（日本時間）</p>'+
@@ -79,6 +79,7 @@ export function mountDateInvitations(container:HTMLElement,client:SupabaseClient
       (thread||expanded.has(d.id)?' open':'')+'><summary>デートのお誘い · '+esc(states[d.status])+
       (d.unread?' · 新着 '+d.unread:'')+'</summary>'+
       '<p>'+esc(d.peer?.nickname??'マッチング相手')+' · '+(d.mine?'送信':'受信')+'</p>'+
+      (d.peer?'<button type="button" class="auth-secondary" data-profile-peer="'+esc(d.peer.user_id)+'">相手のプロフィール</button>':'')+
       (d.confirmed?'<strong>確定内容</strong>'+present(d.confirmed):present(d.offer))+
       (d.change_offer?'<strong>変更申請</strong>'+present(d.change_offer):'')+
       safeNote+'<div class="chat-actions">'+actions(d)+

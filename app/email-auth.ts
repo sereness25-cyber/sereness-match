@@ -7,6 +7,7 @@ import { completionPanel, memberProfile, prefectureField, profileDetail, profile
 import { emptyQuery, mountDiscovery } from './discovery'
 import { mountMatching,mountProfileExchange,readLikeOverview,type Formation } from './matching'
 import { mountChat } from './chat'
+import { mountActivity,mountFavorite,type ActivityMode } from './member-activity'
 import { escapeProfile } from './member-profile'
 import { mountProfilePhotos } from './profile-photos'
 import { mountVerification } from './verification'
@@ -16,7 +17,7 @@ const recoveryKey = 'sereness-auth-recovery'
 const storeKey = 'sereness-email-auth'
 type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn' |
   'mypage' | 'security' | 'changePassword' | 'profileEdit' | 'profileOwn' | 'profilePreview' | 'profilePeer' | 'profileBrowse' |
-  'ageVerification' | 'identityVerification' | 'likes' | 'messages' | 'sereness' | 'matchFormation'
+  'ageVerification' | 'identityVerification' | 'likes' | 'messages' | 'sereness' | 'matchFormation' | ActivityMode
 const labels: Record<Screen,string> = {
   login:'ログイン', register:'無料会員登録', forgot:'パスワードを忘れた方', resend:'確認メールを再送',
   recover:'パスワード再設定', onboarding:'初回プロフィール登録', home:'ホーム',
@@ -27,6 +28,7 @@ const labels: Record<Screen,string> = {
   ageVerification:'年齢確認', identityVerification:'本人確認',
   likes:'いいね',messages:'メッセージ',sereness:'セレネス',
   matchFormation:'マッチング成立',
+  footprints:'足あと',favorites:'お気に入り',memberSettings:'各種設定',
 }
 const password = (label: string, name = 'password', fresh = false) =>
   '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
@@ -92,7 +94,9 @@ export async function mountEmailAuth(
   let profile: MemberProfile|null = null
   let search=emptyQuery()
   let searchScroll=0
-  let profileOrigin:'home'|'profileBrowse'|'likes'='profileBrowse'
+  let profileOrigin:'home'|'profileBrowse'|'likes'|'messages'|ActivityMode='profileBrowse'
+  let unmountActivity:(()=>void)|undefined
+  const activityMode=(value:Screen):value is ActivityMode=>value==='footprints'||value==='favorites'||value==='memberSettings'
   let unmountDiscovery:(()=>void)|undefined
   const tabs=['home','profileBrowse','likes','messages','sereness','mypage'] as const
   type Tab=typeof tabs[number]
@@ -141,6 +145,8 @@ export async function mountEmailAuth(
       '<button type="button" data-action="logout-all">すべての端末からログアウト</button></nav>'
   }
   function render(next: Screen, message = '', unverified = false) {
+    unmountActivity?.()
+    unmountActivity=undefined
     unmountChat?.()
     unmountChat=undefined
     unmountMatching?.()
@@ -154,7 +160,7 @@ export async function mountEmailAuth(
     unmountPhotos=undefined
     screen = next
     const form = forms[next]
-    const memberShell=isTab(next)||profileScreens.has(next)||verificationScreens.has(next)||next==='security'||next==='changePassword'||next==='matchFormation'
+    const memberShell=isTab(next)||activityMode(next)||profileScreens.has(next)||verificationScreens.has(next)||next==='security'||next==='changePassword'||next==='matchFormation'
     const routes = next==='login'
       ? '<nav>'+nav('forgot')+nav('resend')+nav('register')+'</nav><div class="auth-providers">'+
         (available('google')
@@ -181,7 +187,8 @@ export async function mountEmailAuth(
         '<nav><button type="button" data-room="'+escapeProfile(formation.conversation_id)+'">メッセージを送る</button>'+
         '<button type="button" data-screen="likes">マッチング一覧へ</button></nav>':'')+
       (next==='mypage' ? '<p data-member-badges></p><nav>'+nav('profileOwn')+nav('profileEdit')+nav('ageVerification')+
-        nav('identityVerification')+nav('security')+'</nav>' : '')+
+        nav('identityVerification')+nav('footprints')+nav('favorites')+nav('memberSettings')+nav('security')+'</nav>' : '')+
+      (activityMode(next)?'<div data-member-activity></div>':'')+
       (verificationScreens.has(next)?'<div data-verification></div>':'')+
       (next==='profileEdit' && profile ? profileEditor(profile,photoPanel)+
         '<nav>'+nav('profilePreview')+'</nav>' : '')+
@@ -190,7 +197,7 @@ export async function mountEmailAuth(
         (profile?photoPanel+profileDetail(profile):'<p>このプロフィールは閲覧できません。</p>')+'<nav>'+
         (next==='profilePeer'?'<button type="button" data-screen="'+profileOrigin+'">一覧へ戻る</button>':
           nav('profileEdit'))+'</nav>' : '')+
-      (next==='profilePeer' && profile?'<div data-profile-exchange></div>':'')+
+      (next==='profilePeer' && profile?'<div data-profile-favorite></div><div data-profile-exchange></div>':'')+
       (next==='profilePeer' && profile?'<nav><button type="button" data-action="block-peer">ブロック</button>'+
         '<button type="button" data-action="report-peer">通報</button></nav>':'')+
       (next==='security' ? securityPanel() : '')+
@@ -241,6 +248,10 @@ export async function mountEmailAuth(
       } else matchPhotos.innerHTML='<div class="like-photo">写真</div><div class="like-photo">写真</div>'
     }
     const discovery=section.querySelector<HTMLElement>('[data-discovery]')
+    const activity=section.querySelector<HTMLElement>('[data-member-activity]')
+    const favorite=section.querySelector<HTMLElement>('[data-profile-favorite]')
+    if(activity && activityMode(next))unmountActivity=mountActivity(activity,client,next)
+    if(favorite && profile)unmountActivity=mountFavorite(favorite,client,profile.user_id)
     if(discovery) unmountDiscovery=mountDiscovery(discovery,client,next==='home',search,value=>{search=value},searchScroll)
     const photos=section.querySelector<HTMLElement>('[data-profile-photos]')
     const verification=section.querySelector<HTMLElement>('[data-verification]')
@@ -275,10 +286,12 @@ export async function mountEmailAuth(
         return
       }
       render(next)
+      if(next==='profilePeer' && target && profile && profile.user_id===target && target!==session.user.id)
+        void client.rpc('record_footprint',{p_target:target}).then(()=>{})
     } catch { feedback('プロフィールを読み込めませんでした。') }
     finally { pending=false }
   }
-  async function route(message = '', destination: Tab|'security' = 'home') {
+  async function route(message = '', destination: Tab|'security'|ActivityMode = 'home') {
     const {data:{session}} = await client.auth.getSession()
     if (!session) { render('login',message); return }
     const {data,error} = await client.rpc('onboarding_status')
@@ -355,7 +368,7 @@ export async function mountEmailAuth(
       },()=>{pending=false;feedback('会話に接続できませんでした。')})
     }
     else if (button.dataset.profilePeer) {
-      profileOrigin=screen==='home'?'home':screen==='likes'?'likes':'profileBrowse'
+      profileOrigin=screen==='home'||screen==='likes'||screen==='messages'||activityMode(screen)?screen:'profileBrowse'
       if(profileOrigin==='profileBrowse')searchScroll=section.querySelector('.member-scroll')?.scrollTop??0
       history.pushState({serenessProfile:true},'',location.pathname)
       void openProfile('profilePeer',button.dataset.profilePeer)
@@ -364,6 +377,7 @@ export async function mountEmailAuth(
       if(screen==='mypage'||screen==='profilePeer'||screen==='likes'||screen==='messages') render(next)
     }
     else if (next && profileScreens.has(next)) void openProfile(next)
+    else if (next && activityMode(next)) void route('',next)
     else if (next && (next==='security'||isTab(next))) {
       if(next==='messages')room=undefined
       void route('',next)
@@ -408,7 +422,7 @@ export async function mountEmailAuth(
   })
   section.addEventListener('submit',event=>{
     event.preventDefault()
-    if(screen==='profileBrowse'||screen==='messages'||(event.target instanceof HTMLFormElement&&event.target.hasAttribute('data-exchange-form'))) return
+    if(activityMode(screen)||screen==='profileBrowse'||screen==='messages'||(event.target instanceof HTMLFormElement&&event.target.hasAttribute('data-exchange-form'))) return
     if (verificationScreens.has(screen)) return
     if (pending || !(event.target instanceof HTMLFormElement)) return
     const form = event.target
@@ -503,6 +517,7 @@ export async function mountEmailAuth(
   })
   window.addEventListener('pageshow', event=>{
     if (!event.persisted) return
+    if(activityMode(screen)) {unmountActivity?.();section.replaceChildren();void route('',screen);return}
     if(screen==='messages') {
       unmountChat?.()
       room=undefined
@@ -538,7 +553,7 @@ export async function mountEmailAuth(
     }
   })
   client.auth.onAuthStateChange(event=>{
-    if (event==='SIGNED_OUT' && !signingOut && (screen==='matchFormation'||isTab(screen)||profileScreens.has(screen) || verificationScreens.has(screen) ||
+    if (event==='SIGNED_OUT' && !signingOut && (screen==='matchFormation'||activityMode(screen)||isTab(screen)||profileScreens.has(screen) || verificationScreens.has(screen) ||
       ['onboarding','home','mypage','recover','suspended','withdrawn','security','changePassword'].includes(screen))) {
       sessionStorage.removeItem(recoveryKey)
       security = undefined
