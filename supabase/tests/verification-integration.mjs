@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createClient } from '@supabase/supabase-js'
 import sharp from 'sharp'
-import { createVerificationServer } from '../../server/verification.mjs'
+import { createVerificationHandler, createVerificationServer } from '../../server/verification.mjs'
 
 const { LOCAL_API_URL: url, LOCAL_DB_URL: db, LOCAL_PUBLISHABLE_KEY: publishableKey, LOCAL_SERVICE_KEY: serviceKey } = process.env
 assert.equal(new URL(url).origin, 'http://127.0.0.1:54321')
@@ -151,4 +151,58 @@ try {
   console.log('Phase 2-D SQL, authenticated API, private Storage, image validation, signing and audit passed.')
 } finally {
   await new Promise(resolve => server.close(resolve))
+}
+
+if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uuid,jsonb,uuid)') is not null)::text")==='true') {
+  const handler=createVerificationHandler({url,publishableKey,serviceKey,workspaceOnly:true})
+  const send=(actor,path,data={},mime='application/json')=>handler(new Request(origin+'/api/verification/'+path,{
+    method:'POST',headers:{'Content-Type':mime,...(actor?{Authorization:'Bearer '+actor.token}:{})},
+    body:mime==='application/json'?JSON.stringify(data):data,
+  }))
+  const result=async(response,status,label)=>{
+    const reply=await response
+    assert.equal(reply.status,status,label)
+    return reply.json()
+  }
+  sql("insert into public.account_private(user_id,birth_date) values ("+quote(other.id)+",'1995-07-01')")
+  await result(send(null,'status'),401,'anonymous status denied')
+  await result(send(stopped,'status'),403,'suspended status denied')
+  await result(send(other,'queue'),403,'member queue denied')
+  assert.equal((await other.client.rpc('verification_workspace',{actor:reviewer.id,operation:'queue'})).error?.code,'42501')
+  const submission=await result(send(other,'submit?type=age&kind=passport',jpeg,'image/jpeg'),201,'workspace upload')
+  const caseQuery='?request='+submission.request
+  const documentQuery=caseQuery+'&document='+submission.document
+  await result(send(other,'submit?type=age&kind=passport',jpeg,'image/jpeg'),403,'duplicate submission')
+  const own=await result(send(other,'status'),200,'owner status')
+  assert.equal(own.requests[0].id,submission.request)
+  assert.ok(!('assigned_admin_id' in own.requests[0]))
+  const queue=await result(send(reviewer,'queue',{member:other.id}),200,'reviewer queue')
+  assert.equal(queue.requests[0].id,submission.request)
+  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'assign')
+  await result(send(unassigned,'detail'+caseQuery),403,'assigned detail enforced')
+  const detail=await result(send(reviewer,'detail'+caseQuery),200,'assigned detail')
+  assert.equal(detail.birth_date,'1995-07-01')
+  assert.equal((await send(reviewer,'view'+documentQuery)).status,200)
+  await result(send(reviewer,'unassign'+caseQuery),200,'unassign')
+  await result(send(reviewer,'view'+documentQuery),403,'former reviewer denied')
+  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'reassign')
+  await result(send(reviewer,'decision'+caseQuery,{status:'resubmit_required',member_reason:'unreadable',
+    internal_code:'manual_followup'}),200,'resubmit reason')
+  const notice=await result(send(other,'status'),200,'member feedback')
+  assert.equal(notice.requests[0].rejection_reason,'unreadable')
+  assert.ok(!JSON.stringify(notice).includes('manual_followup'))
+  await result(send(other,'submit'+caseQuery+'&type=age&kind=passport',jpeg,'image/jpeg'),201,'workspace resubmission')
+  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'assign replacement')
+  await result(send(reviewer,'decision'+caseQuery,{status:'approved'}),403,'checks required')
+  const outcomes=await Promise.all([1,2].map(()=>send(reviewer,'decision'+caseQuery,{status:'approved',checks:true})))
+  assert.deepEqual(outcomes.map(response=>response.status).sort(),[200,403])
+  const approved=await result(send(other,'status'),200,'approved status')
+  assert.ok(approved.age_verified && !approved.identity_verified)
+  const history=await result(send(reviewer,'detail'+caseQuery),200,'case history')
+  assert.ok(history.history.some(event=>event.after_status==='resubmit_required'))
+  assert.ok(history.deletable.includes(submission.document))
+  await result(send(reviewer,'delete'+documentQuery,{reason:'retention'}),200,'delete superseded fixture')
+  await result(send(reviewer,'delete'+documentQuery,{reason:'retention'}),403,'already deleted fixture')
+  const logs=await result(send(reviewer,'audit'+caseQuery),200,'audit')
+  assert.ok(logs.some(log=>log.action==='verification_read' && log.outcome==='success'))
 }

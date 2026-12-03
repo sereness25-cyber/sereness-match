@@ -49,6 +49,7 @@ export interface MemberProfile {
   bio:string
   age:number|null
   identity_verified:boolean
+  age_verified?:boolean
   visibility?:'public'|'private'
   revision?:number
   completion?:number
@@ -59,9 +60,11 @@ export interface MemberProfile {
 }
 
 export async function memberProfile(client:SupabaseClient,target:string,preview=false) {
-  const {data,error}=await client.rpc('read_member_profile',{target,preview})
+  const [{data,error},badges]=await Promise.all([
+    client.rpc('read_member_profile',{target,preview}),client.rpc('member_verification_badges',{target}),
+  ])
   if (error) throw error
-  return data as MemberProfile|null
+  return data?{...(data as MemberProfile),age_verified:badges.data?.age_verified===true}:null
 }
 
 const escaped = escapeProfile
@@ -125,7 +128,8 @@ export function profileDetail(profile:MemberProfile) {
     return choice?['<dt>'+label+'</dt><dd>'+choice+'</dd>']:[]
   }) : []
   return '<h3>'+escaped(profile.nickname)+'</h3>'+
-    '<p>'+[profile.age===null?'':profile.age+'歳',escaped(profile.prefecture),profile.identity_verified?'本人確認済み':''].filter(Boolean).join(' · ')+'</p>'+
+    '<p>'+[profile.age===null?'':profile.age+'歳',escaped(profile.prefecture),profile.age_verified?'年齢確認済み':'',
+      profile.identity_verified?'本人確認済み':''].filter(Boolean).join(' · ')+'</p>'+
     (profile.bio?'<p class="profile-bio">'+escaped(profile.bio)+'</p>':'')+
     (facts.length || initial.length?'<dl class="auth-methods">'+[...facts,...initial].join('')+'</dl>':'')
 }

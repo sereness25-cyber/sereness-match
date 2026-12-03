@@ -19,3 +19,4 @@
 .profile-photo-grid img { width:100%; aspect-ratio:4/5; object-fit:cover; border-radius:.75rem; }
 .auth-card progress { width:100%; accent-color:#815b3e; }
 .auth-card textarea { width:100%; min-height:7rem; box-sizing:border-box; font:inherit; }
+.auth-card [data-verification-preview] { max-width:100%; max-height:24rem; object-fit:contain; }

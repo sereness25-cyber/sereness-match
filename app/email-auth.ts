@@ -5,12 +5,14 @@ import appleButton from './apple-signin.png'
 import { clearOAuthAttempt, enabledOAuthProviders, startOAuth, type OAuthCallback, type OAuthProvider } from './oauth-auth'
 import { completionPanel, memberProfile, prefectureField, profileDetail, profileDirectory, profileDraft, profileEditor, signupChoices, type MemberProfile } from './member-profile'
 import { mountProfilePhotos } from './profile-photos'
+import { mountVerification } from './verification'
 
 const termsVersion = 'local-v1'
 const recoveryKey = 'sereness-auth-recovery'
 const storeKey = 'sereness-email-auth'
 type Screen = 'login' | 'register' | 'forgot' | 'resend' | 'recover' | 'onboarding' | 'home' | 'suspended' | 'withdrawn' |
-  'mypage' | 'security' | 'changePassword' | 'profileEdit' | 'profileOwn' | 'profilePreview' | 'profilePeer' | 'profileBrowse'
+  'mypage' | 'security' | 'changePassword' | 'profileEdit' | 'profileOwn' | 'profilePreview' | 'profilePeer' | 'profileBrowse' |
+  'ageVerification' | 'identityVerification'
 const labels: Record<Screen,string> = {
   login:'ログイン', register:'無料会員登録', forgot:'パスワードを忘れた方', resend:'確認メールを再送',
   recover:'パスワード再設定', onboarding:'初回プロフィール登録', home:'ホーム',
@@ -18,6 +20,7 @@ const labels: Record<Screen,string> = {
   mypage:'マイページ', security:'アカウント・セキュリティ', changePassword:'パスワード変更',
   profileEdit:'プロフィール編集', profileOwn:'自分のプロフィール', profilePreview:'相手からの見え方',
   profilePeer:'プロフィール詳細', profileBrowse:'公開プロフィール',
+  ageVerification:'年齢確認', identityVerification:'本人確認',
 }
 const password = (label: string, name = 'password', fresh = false) =>
   '<label>'+label+'<input required type="password" name="'+name+'" autocomplete="'+
@@ -84,9 +87,11 @@ export async function mountEmailAuth(
   let profileList = ''
   let dirty = false
   let unmountPhotos: (()=>void)|undefined
+  let unmountVerification: (()=>void)|undefined
   const photoPanel = '<div id="profile-photos" data-profile-photos>'+ (import.meta.env.DEV ? '' :
     '<p class="profile-placeholder">写真表示は開発環境で確認できます。</p>')+'</div>'
   const profileScreens = new Set<Screen>(['profileEdit','profileOwn','profilePreview','profilePeer','profileBrowse'])
+  const verificationScreens = new Set<Screen>(['ageVerification','identityVerification'])
   const confirmUnload = (event: BeforeUnloadEvent) => event.preventDefault()
   function markDirty(value:boolean) {
     dirty=value
@@ -118,6 +123,8 @@ export async function mountEmailAuth(
       '<button type="button" data-action="logout-all">すべての端末からログアウト</button>'+nav('mypage')+'</nav>'
   }
   function render(next: Screen, message = '', unverified = false) {
+    unmountVerification?.()
+    unmountVerification=undefined
     unmountPhotos?.()
     unmountPhotos=undefined
     screen = next
@@ -138,7 +145,9 @@ export async function mountEmailAuth(
       (form ? '<form>'+form+'<button type="submit">'+(submit[next] ?? labels[next])+'</button></form>' : '')+
       (next==='home' ? '<p>'+(unverified ? '年齢確認が完了するまで、交流機能は利用できません。' : 'ログイン済みです。')+'</p>'+
         '<nav>'+nav('profileBrowse')+nav('mypage')+'</nav>' : '')+
-      (next==='mypage' ? '<nav>'+nav('profileOwn')+nav('profileEdit')+nav('security')+nav('home')+'</nav>' : '')+
+      (next==='mypage' ? '<p data-member-badges></p><nav>'+nav('profileOwn')+nav('profileEdit')+nav('ageVerification')+
+        nav('identityVerification')+nav('security')+nav('home')+'</nav>' : '')+
+      (verificationScreens.has(next)?'<div data-verification></div><nav>'+nav('mypage')+'</nav>':'')+
       (next==='profileBrowse' ? '<ul class="profile-list">'+(profileList||'<li>公開プロフィールはありません。</li>')+'</ul><nav>'+nav('home')+'</nav>' : '')+
       (next==='profileEdit' && profile ? profileEditor(profile,photoPanel)+
         '<nav>'+nav('profilePreview')+nav('mypage')+'</nav>' : '')+
@@ -150,6 +159,11 @@ export async function mountEmailAuth(
       (['home','onboarding','recover','suspended','withdrawn'].includes(next)
         ? exitButton : '')+routes+notices
     const photos=section.querySelector<HTMLElement>('[data-profile-photos]')
+    const verification=section.querySelector<HTMLElement>('[data-verification]')
+    if(verification) {
+      if(import.meta.env.DEV) unmountVerification=mountVerification(verification,client,next==='ageVerification'?'age':'identity')
+      else verification.textContent='確認書類の提出は開発環境で確認できます。'
+    }
     if(import.meta.env.DEV && photos && profile) {
       const target=profile.user_id
       unmountPhotos=mountProfilePhotos(photos,client,target,next==='profileEdit',next==='profilePreview',()=>{
@@ -196,7 +210,17 @@ export async function mountEmailAuth(
         : undefined
       if ((await client.auth.getSession()).data.session?.user.id===session.user.id) render('security',message)
     }
-    else if (data==='home' || data==='home_unverified') render(destination,message,data==='home_unverified')
+    else if (data==='home' || data==='home_unverified') {
+      render(destination,message,data==='home_unverified')
+      const badges=section.querySelector('[data-member-badges]')
+      if(badges) {
+        const status=await client.from('accounts').select('age_verified_at,identity_verified_at').eq('id',session.user.id).maybeSingle()
+        if(badges.isConnected && status.data) {
+          badges.textContent=[status.data.age_verified_at?'年齢確認済み':'年齢未確認',
+            status.data.identity_verified_at?'本人確認済み':'本人未確認'].join(' · ')
+        }
+      }
+    }
     else if (data==='onboarding' || data==='suspended' || data==='withdrawn') render(data,message)
     else render('login','メールアドレスの確認を完了してください。')
   }
@@ -234,6 +258,9 @@ export async function mountEmailAuth(
     if (dirty && next && !window.confirm('未保存の変更を破棄しますか？')) return
     if (next) markDirty(false)
     if (button.dataset.profilePeer) void openProfile('profilePeer',button.dataset.profilePeer)
+    else if (next && verificationScreens.has(next)) {
+      if(screen==='mypage') render(next)
+    }
     else if (next && profileScreens.has(next)) void openProfile(next)
     else if (next==='security' || next==='home' || next==='mypage') void route('',next)
     else if (next==='changePassword') { if (screen==='security' && passwordReady()) render(next) }
@@ -263,6 +290,7 @@ export async function mountEmailAuth(
   })
   section.addEventListener('submit',event=>{
     event.preventDefault()
+    if (verificationScreens.has(screen)) return
     if (pending || !(event.target instanceof HTMLFormElement)) return
     const form = event.target
     pending = true
@@ -353,6 +381,12 @@ export async function mountEmailAuth(
   })
   window.addEventListener('pageshow', event=>{
     if (!event.persisted) return
+    if (verificationScreens.has(screen)) {
+      unmountVerification?.()
+      section.replaceChildren()
+      void route()
+      return
+    }
     if (profileScreens.has(screen)) {
       unmountPhotos?.()
       profile=null
@@ -374,7 +408,7 @@ export async function mountEmailAuth(
     }
   })
   client.auth.onAuthStateChange(event=>{
-    if (event==='SIGNED_OUT' && !signingOut && (profileScreens.has(screen) ||
+    if (event==='SIGNED_OUT' && !signingOut && (profileScreens.has(screen) || verificationScreens.has(screen) ||
       ['onboarding','home','mypage','recover','suspended','withdrawn','security','changePassword'].includes(screen))) {
       sessionStorage.removeItem(recoveryKey)
       security = undefined

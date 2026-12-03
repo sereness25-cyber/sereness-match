@@ -11,6 +11,7 @@ const { Request, Response } = globalThis
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const formats = new Map([['image/jpeg', 'jpeg'], ['image/png', 'png']])
 const actions = new Set(['list', 'assign', 'sign', 'decide', 'resubmit', 'delete', 'audit'])
+const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view'])
 class RequestError extends Error {
   constructor(status) {
     super('verification request rejected')
@@ -62,6 +63,7 @@ async function validatedImage(request, maxBytes) {
 export function createVerificationHandler({
   url, publishableKey, serviceKey, maxBytes = 10 * 1024 * 1024, signedSeconds = 60,
   allowedMimeTypes = [...formats.keys()],
+  workspaceOnly = false,
 }) {
   if (new URL(url).origin !== 'http://127.0.0.1:54321' || !publishableKey?.startsWith('sb_publishable_') || !serviceKey ||
       !Number.isInteger(signedSeconds) || signedSeconds < 1 || signedSeconds > 60 ||
@@ -82,8 +84,9 @@ export function createVerificationHandler({
     try {
       if (request.method !== 'POST') throw new RequestError(405)
       const route = new URL(request.url)
-      const action = route.pathname.slice(1)
-      if (action !== 'submit' && !actions.has(action)) throw new RequestError(404)
+      const action = route.pathname.replace(/^\/(?:api\/verification\/)?/, '')
+      if (action !== 'submit' && !(workspaceOnly
+        ? workspaceActions.has(action) || ['assign','audit','delete'].includes(action) : actions.has(action))) throw new RequestError(404)
       const bearer = request.headers.get('authorization')?.match(/^Bearer ([^ ]+)$/i)
       if (!bearer) throw new RequestError(401)
       const { data: { user }, error } = await auth.auth.getUser(bearer[1])
@@ -102,11 +105,26 @@ export function createVerificationHandler({
         if (data === null) throw new RequestError(403)
         return data
       }
+      const workspace = async (operation, args = {}) => {
+        const reply = await server.rpc('verification_workspace', {
+          actor: user.id, operation, target: requestId, document: documentId, args, request_key: key,
+        })
+        if (reply.error) throw new RequestError(503)
+        return requireData(reply.data)
+      }
       if (action === 'submit') {
         const kind = route.searchParams.get('kind')
         const type = route.searchParams.get('type')
         if (!['government_id', 'passport', 'driver_license', 'other'].includes(kind) ||
             (!requestId && !['age', 'identity'].includes(type))) throw new RequestError(400)
+        if (workspaceOnly) {
+          const status = await workspace('status')
+          if (!['age','identity'].includes(type) || !['passport', 'driver_license'].includes(kind) ||
+              (requestId && !status.requests.some(row=>row.id===requestId && row.verification_type===type &&
+                row.status==='resubmit_required')) ||
+              (type === 'age' && status.age_verified) || (type === 'identity' && status.identity_verified))
+            throw new RequestError(403)
+        }
         requireData(await call('check_upload'))
         if (!allowedMimeTypes.includes(request.headers.get('content-type'))) throw new RequestError(415)
         const { bytes, mime } = await validatedImage(request, maxBytes)
@@ -136,6 +154,17 @@ export function createVerificationHandler({
       }
       if (!data || typeof data !== 'object' || Array.isArray(data) ||
           (action === 'assign' && !uuid.test(data.admin ?? ''))) throw new RequestError(400)
+      if (action === 'view') {
+        const { path } = requireData(await call('authorize_sign', { reason:'case_review' }))
+        const image = await storage.download(path)
+        await workspace('read_result', { outcome:image.error ? 'failed' : 'success' })
+        if(image.error) throw new RequestError(503)
+        return new Response(image.data,{headers:{
+          'Content-Type':image.data.type, 'Cache-Control':'private, no-store',
+          'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff',
+        }})
+      }
+      if (workspaceActions.has(action)) return result(await workspace(action, data))
       if (action === 'sign') {
         const { path } = requireData(await call('authorize_sign', data))
         const signed = await storage.createSignedUrl(path, signedSeconds)
