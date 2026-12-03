@@ -356,3 +356,18 @@ const memberInquiry=ok(await get(favoriteActor,'get_my_support_inquiries'))[0]
 assert.equal(memberInquiry.status,'answered')
 assert.ok(['First answer','Second answer'].includes(memberInquiry.answer))
 
+
+
+const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
+const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)
+ok(await get(reportOperator,'manage_report_case',{
+  p_id:profileReport,p_action:'assign',p_expected:currentCase.updated_at,p_reason:'Fixture reassign',p_assignee:operatorId,
+}))
+const adminAuth=ok(await reportOperator.client.auth.getSession())
+const adminSession=JSON.parse(Buffer.from(adminAuth.session.access_token.split('.')[1],'base64url')).session_id
+denied(await race('delete from auth.sessions where id='+id(adminSession),
+  () => get(reportOperator,'read_report_evidence',{p_report:profileReport,p_reason:'Fixture competing session revocation'}),
+  'read_report_evidence'))
+assert.equal(sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport)),auditBefore)
+denied(await get(reportOperator,'list_report_cases'))
+
