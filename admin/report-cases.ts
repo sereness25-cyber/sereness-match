@@ -138,13 +138,45 @@ export function mountReportAdmin(root:Element,key:string) {
     }
   }
 
+  function penalties(){
+    releaseEvidence()
+    view.innerHTML='<h2>利用制限・処分</h2><button type="button" data-penalty-back>通報一覧へ</button>'+
+      '<form data-penalty-issue><label>対象会員ID<input name="member" required></label>'+
+      '<label>処分<select name="kind"><option value="caution">注意</option><option value="warning">警告</option>'+
+      '<option value="limit">機能制限</option><option value="suspend">一時停止</option><option value="ban">永久停止</option></select></label>'+
+      '<label>対象機能<select name="feature"><option value="">なし</option><option value="like">いいね</option>'+
+      '<option value="message_like">メッセージ付きいいね</option><option value="message">メッセージ</option>'+
+      '<option value="date">デートのお誘い</option><option value="profile">プロフィール編集</option><option value="photo">写真登録</option></select></label>'+
+      '<label>期限（日時）<input type="datetime-local" name="until"></label><label>会員向け理由<input name="memberReason" required maxlength="400"></label>'+
+      '<label>内部理由<input name="internalReason" required maxlength="400"></label><button>処分を確認</button></form>'+
+      '<form data-penalty-revoke><label>処分ID<input name="id" required></label><label>解除理由<input name="reason" required maxlength="400"></label>'+
+      '<button>解除を確認</button></form>'
+    view.querySelector<HTMLButtonElement>('[data-penalty-back]')!.onclick=queue
+    for(const form of view.querySelectorAll('form'))form.onsubmit=event=>{
+      event.preventDefault()
+      const button=form.querySelector('button')!
+      if(button.disabled||!window.confirm('対象と操作を確認しましたか？'))return
+      const fields=new FormData(form)
+      const issue=form.hasAttribute('data-penalty-issue')
+      const until=String(fields.get('until')??'')
+      button.disabled=true
+      void call<string>(issue?'issue_safety_penalty':'revoke_safety_penalty',issue?{
+        p_member:fields.get('member'),p_kind:fields.get('kind'),p_member_reason:fields.get('memberReason'),
+        p_internal_reason:fields.get('internalReason'),p_confirm:true,p_feature:fields.get('feature')||null,
+        p_until:until?new Date(until).toISOString():null,
+      }:{p_id:fields.get('id'),p_reason:fields.get('reason'),p_confirm:true})
+        .then(id=>say(id?'処分ID '+id:'解除しました。')).catch(failed).finally(()=>{button.disabled=false})
+    }
+  }
+
   function queue(){
     releaseEvidence()
-    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
+    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
     view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
+    view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget as HTMLFormElement)
@@ -186,6 +218,7 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector<HTMLButtonElement>('[data-case-home]')!.onclick=queue
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
     view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
+    view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const form=event.currentTarget as HTMLFormElement

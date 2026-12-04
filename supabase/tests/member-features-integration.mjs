@@ -375,6 +375,31 @@ denied(await get(favoriteActor,'reply_to_support_inquiry',{...followup,p_operati
 
 
 
+
+const penaltyBase={p_member:favoriteTarget.id,p_member_reason:'Fictional public reason',p_internal_reason:'Fixture-only internal reason',p_confirm:true}
+sql("insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code in ('safety.penalties.notice','safety.penalties.limit','safety.penalties.suspend','safety.penalties.ban','safety.penalties.revoke')")
+denied(await get(favoriteActor,'issue_safety_penalty',{...penaltyBase,p_kind:'warning'}))
+ok(await get(reportOperator,'issue_safety_penalty',{...penaltyBase,p_kind:'warning'}))
+const warning=ok(await get(favoriteTarget,'get_my_safety_notices'))[0]
+assert.equal(warning.kind,'warning')
+assert.ok(!('internal_reason' in warning))
+const limitation=ok(await get(reportOperator,'issue_safety_penalty',{...penaltyBase,p_kind:'limit',p_feature:'like'}))
+sql("update public.accounts set age_verified_at=now() where id in ("+id(favoriteTarget.id)+","+id(favoriteActor.id)+")")
+denied(await get(favoriteTarget,'send_like',{p_target:favoriteActor.id,p_kind:'normal',p_request:randomUUID()}))
+ok(await favorite(favoriteTarget,favoriteActor))
+ok(await get(reportOperator,'revoke_safety_penalty',{p_id:limitation,p_reason:'Fixture release',p_confirm:true}))
+ok(await get(favoriteTarget,'send_like',{p_target:favoriteActor.id,p_kind:'normal',p_request:randomUUID()}))
+const suspension=ok(await get(reportOperator,'issue_safety_penalty',{
+  ...penaltyBase,p_kind:'suspend',p_until:new Date(Date.now()+3600_000).toISOString(),
+}))
+const ban=ok(await get(reportOperator,'issue_safety_penalty',{...penaltyBase,p_kind:'ban'}))
+denied(await get(favoriteTarget,'get_my_safety_notices'))
+ok(await get(reportOperator,'revoke_safety_penalty',{p_id:suspension,p_reason:'Fixture temporary stop release',p_confirm:true}))
+assert.equal(sql('select status from public.accounts where id='+id(favoriteTarget.id)),'suspended')
+ok(await get(reportOperator,'revoke_safety_penalty',{p_id:ban,p_reason:'Fixture ban release',p_confirm:true}))
+assert.equal(sql('select status from public.accounts where id='+id(favoriteTarget.id)),'active')
+
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
 const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)
 ok(await get(reportOperator,'manage_report_case',{

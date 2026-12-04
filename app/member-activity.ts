@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { escapeProfile as esc } from './member-profile'
 
-export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'|'reportHistory'|'inquiries'
+export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'|'reportHistory'|'inquiries'|'safetyNotices'
 type Peer={user_id:string;nickname:string;prefecture?:string;age?:number;photo_id?:string}
 type Entry={peer:Peer;at?:string}
 type Page={items:Entry[];cursor:{at:string;user:string}|null;unlimited?:boolean}
@@ -71,6 +71,16 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
         status.textContent=''
         return
       }
+      if(mode==='safetyNotices'){
+        const items=await call<{kind:string;member_reason:string;feature?:string}[]>('get_my_safety_notices')
+        if(controller.signal.aborted||refreshQueued)return
+        const labels:Record<string,string>={warning:'警告',caution:'注意',limit:'機能制限'}
+        content.innerHTML=items.length?items.map(item=>'<article><h4>'+esc(labels[item.kind]??'利用状態')+
+          '</h4><p class="profile-bio">'+esc(item.member_reason)+'</p></article>').join(''):'<p>現在のお知らせはありません。</p>'
+        status.textContent=''
+        return
+      }
+
       if(mode==='inquiries'){
         const items=await call<{id:string;subject:string;status:string;answer:string|null;replies?:{staff:boolean;at:string;body:string}[]}[]>('get_my_support_inquiries')
         if(controller.signal.aborted)return
