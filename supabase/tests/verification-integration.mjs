@@ -1,3 +1,4 @@
+import { totpCode } from './fixture-totp.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { execFileSync } from 'node:child_process'
@@ -182,7 +183,25 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   await result(send(unassigned,'detail'+caseQuery),403,'assigned detail enforced')
   const detail=await result(send(reviewer,'detail'+caseQuery),200,'assigned detail')
   assert.equal(detail.birth_date,'1995-07-01')
-  assert.equal((await send(reviewer,'view'+documentQuery)).status,200)
+  const factor=ok(await reviewer.client.auth.mfa.enroll({factorType:'totp'}),'workspace authenticator enrollment')
+  let previousCode
+  async function confirmIntent(operation,document){
+    const intent=ok(await reviewer.client.rpc('begin_verification_step_up',{p_operation:operation,p_document:document}),'document challenge')
+    let code=totpCode(factor.totp.secret)
+    while(code===previousCode){
+      await new Promise(resolve=>setTimeout(resolve,500))
+      code=totpCode(factor.totp.secret)
+    }
+    const completed=ok(await reviewer.client.auth.mfa.challengeAndVerify({factorId:factor.id,code}),'document authenticator verification')
+    previousCode=code
+    return {intent,admin:{...reviewer,token:completed.access_token}}
+  }
+  await result(send(reviewer,'view'+documentQuery),403,'password session cannot view the document')
+  const viewAuth=await confirmIntent('verification.view',submission.document)
+  await result(send(viewAuth.admin,'delete'+documentQuery,{intent:viewAuth.intent,reason:'retention'}),403,'view approval cannot be used for deletion')
+  assert.equal((await send(viewAuth.admin,'view'+documentQuery,{intent:viewAuth.intent})).status,200)
+  await result(send(viewAuth.admin,'view'+documentQuery,{intent:viewAuth.intent}),403,'consumed approval cannot be reused')
+
   await result(send(reviewer,'unassign'+caseQuery),200,'unassign')
   await result(send(reviewer,'view'+documentQuery),403,'former reviewer denied')
   await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'reassign')
@@ -201,7 +220,8 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   const history=await result(send(reviewer,'detail'+caseQuery),200,'case history')
   assert.ok(history.history.some(event=>event.after_status==='resubmit_required'))
   assert.ok(history.deletable.includes(submission.document))
-  await result(send(reviewer,'delete'+documentQuery,{reason:'retention'}),200,'delete superseded fixture')
+  const deleteAuth=await confirmIntent('verification.delete',submission.document)
+  await result(send(deleteAuth.admin,'delete'+documentQuery,{intent:deleteAuth.intent,reason:'retention'}),200,'delete superseded fixture')
   await result(send(reviewer,'delete'+documentQuery,{reason:'retention'}),403,'already deleted fixture')
   const logs=await result(send(reviewer,'audit'+caseQuery),200,'audit')
   assert.ok(logs.some(log=>log.action==='verification_read' && log.outcome==='success'))

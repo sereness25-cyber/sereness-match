@@ -91,6 +91,13 @@ export function createVerificationHandler({
       if (!bearer) throw new RequestError(401)
       const { data: { user }, error } = await auth.auth.getUser(bearer[1])
       if (error || !user) throw new RequestError(401)
+      const userApi=createClient(url,publishableKey,{
+        ...options,global:{headers:{Authorization:'Bearer '+bearer[1]}},
+      })
+      if(workspaceOnly){
+        const active=await userApi.rpc('current_member_session_live')
+        if(active.error||active.data!==true)throw new RequestError(401)
+      }
       const requestId = route.searchParams.get('request')
       const documentId = route.searchParams.get('document')
       if ([requestId, documentId].some(id => id !== null && !uuid.test(id))) throw new RequestError(400)
@@ -154,9 +161,23 @@ export function createVerificationHandler({
       }
       if (!data || typeof data !== 'object' || Array.isArray(data) ||
           (action === 'assign' && !uuid.test(data.admin ?? ''))) throw new RequestError(400)
+
+      const authorizeDocument=async operation=>{
+        if(!uuid.test(data.intent??''))throw new RequestError(403)
+        const access=await userApi.rpc('consume_verification_step_up',{
+          p_intent:data.intent,p_operation:operation,p_document:documentId,p_request:requestId,
+        })
+        if(access.error||access.data!==true)throw new RequestError(403)
+      }
+
       if (action === 'view') {
+        await authorizeDocument('verification.view')
         const { path } = requireData(await call('authorize_sign', { reason:'case_review' }))
         const image = await storage.download(path)
+        if(!image.error){
+          const check=await userApi.rpc('check_verification_view',{p_document:documentId,p_request:requestId})
+          if(check.error||check.data!==true)throw new RequestError(403)
+        }
         await workspace('read_result', { outcome:image.error ? 'failed' : 'success' })
         if(image.error) throw new RequestError(503)
         return new Response(image.data,{headers:{
@@ -172,8 +193,9 @@ export function createVerificationHandler({
         return result({ url: signed.data.signedUrl, expiresIn: signedSeconds })
       }
       if (action === 'delete') {
+        if(workspaceOnly)await authorizeDocument('verification.delete')
         const { path } = requireData(await call('delete', data))
-        await storage.remove([path])
+        if((await storage.remove([path])).error)throw new RequestError(503)
         requireData(await call('delete_result', data))
         return result({})
       }

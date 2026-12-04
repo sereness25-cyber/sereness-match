@@ -122,7 +122,8 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
       const panel=root.querySelector('[data-review-image-panel]')
       panel?.replaceChildren()
       clear()
-      void ask('view',{request:button.dataset.request,document:button.dataset.reviewImage}).then(response=>response.blob()).then(blob=>{
+      const query={request:button.dataset.request,document:button.dataset.reviewImage}
+      void stepUp('verification.view',query.document).then(intent=>ask('view',query,{intent})).then(response=>response.blob()).then(blob=>{
         if(epoch!==viewEpoch || !panel?.isConnected) return
         clear()
         imageUrl=URL.createObjectURL(blob)
@@ -140,6 +141,19 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
     }
   }
   let busy=false
+  const stepUp=async(operation:string,document:string)=>{
+    const started=await client.rpc('begin_verification_step_up',{p_operation:operation,p_document:document}).abortSignal(controller.signal)
+    if(started.error)throw started.error
+    const factors=await client.auth.mfa.listFactors()
+    const factor=factors.data?.totp.find(item=>item.status==='verified')
+    if(!factor){say('通報ケース管理で認証アプリを登録してください。');throw new Error('authenticator required')}
+    const code=window.prompt('この操作用の認証コードを入力してください。')
+    if(!code||!/^\d{6}$/.test(code)||controller.signal.aborted)throw new Error('verification cancelled')
+    const verified=await client.auth.mfa.challengeAndVerify({factorId:factor.id,code})
+    if(verified.error)throw verified.error
+    return started.data as string
+  }
+
   const submit=(event:Event)=>{
     const form=event.target
     if(!(form instanceof HTMLFormElement)) return
@@ -166,6 +180,7 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
         await get(operation,query,{
           ...data,reason:operation==='delete'?'retention':'queue_assignment',checks:data.checks==='on',
           internal_code:data.internal_code||null,
+          ...(operation==='delete'&&query.document?{intent:await stepUp('verification.delete',query.document)}:{}),
         })
         await list()
         say('審査操作を記録しました。')
