@@ -122,6 +122,7 @@ try {
   assert.ok(!(await fetch(temporary.replace(age.document, randomUUID()))).ok, 'path tamper')
   sql("delete from public.admin_role_permissions where permission_id=(select id from public.admin_permissions where code='verification.document.read') and role_id=(select id from public.admin_roles where code='verification_fixture')")
   await expect(sign(reviewer), 403, 'revoked permission denies new URLs')
+  assert.equal((await fetch(temporary)).status,200,'previous legacy URL remains usable before its deadline')
   await delay(4100)
   assert.ok(!(await fetch(temporary)).ok, 'expired signed URL')
   sql("insert into public.admin_role_permissions select r.id,p.id from public.admin_roles r cross join public.admin_permissions p where r.code='verification_fixture' and p.code='verification.document.read'")
@@ -210,7 +211,7 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   const notice=await result(send(other,'status'),200,'member feedback')
   assert.equal(notice.requests[0].rejection_reason,'unreadable')
   assert.ok(!JSON.stringify(notice).includes('manual_followup'))
-  await result(send(other,'submit'+caseQuery+'&type=age&kind=passport',jpeg,'image/jpeg'),201,'workspace resubmission')
+  const replacement=await result(send(other,'submit'+caseQuery+'&type=age&kind=passport',jpeg,'image/jpeg'),201,'workspace resubmission')
   await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'assign replacement')
   await result(send(reviewer,'decision'+caseQuery,{status:'approved'}),403,'checks required')
   const outcomes=await Promise.all([1,2].map(()=>send(reviewer,'decision'+caseQuery,{status:'approved',checks:true})))
@@ -225,4 +226,15 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   await result(send(reviewer,'delete'+documentQuery,{reason:'retention'}),403,'already deleted fixture')
   const logs=await result(send(reviewer,'audit'+caseQuery),200,'audit')
   assert.ok(logs.some(log=>log.action==='verification_read' && log.outcome==='success'))
+
+  const oldBearer=deleteAuth.admin.token
+  const oldClient=createClient(url,publishableKey,{
+    auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:'Bearer '+oldBearer}},
+  })
+  const check={p_document:replacement.document,p_request:submission.request}
+  assert.equal(ok(await oldClient.rpc('check_verification_view',check),'elevated factor still valid'),true)
+  ok(await reviewer.client.auth.mfa.unenroll({factorId:factor.id}),'Supabase Auth directly unenrolls the verified factor')
+  assert.equal((await oldClient.rpc('check_verification_view',check)).error?.code,'42501',
+    'old elevated JWT cannot authorize document access after direct MFA removal')
+
 }

@@ -118,3 +118,7 @@ Phase 11の追加試験はPHASE11_TEST_REPORT.mdとPR #27のCIを参照。
 ## Phase 11 最終継続の追加差分
 
 Phase 11の追加検証はPHASE11_TEST_REPORT.mdと既存PR #27のCIを参照。
+
+## Phase 11-Z
+
+Phase 11-Zの検証対象はPHASE11_TEST_REPORT.mdとPR #27の最新CIを参照。

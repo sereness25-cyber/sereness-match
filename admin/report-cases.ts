@@ -141,7 +141,7 @@ export function mountReportAdmin(root:Element,key:string) {
   function penalties(){
     releaseEvidence()
     view.innerHTML='<h2>利用制限・処分</h2><button type="button" data-penalty-back>通報一覧へ</button>'+
-      '<form data-penalty-issue><label>対象会員ID<input name="member" required></label>'+
+      '<form data-penalty-issue><label>対象会員ID（新規処分）<input name="member"></label><label>訂正する処分ID（訂正のみ）<input name="prior"></label><label>訂正の監査理由（訂正のみ）<input name="correctionReason" maxlength="400"></label>'+
       '<label>処分<select name="kind"><option value="caution">注意</option><option value="warning">警告</option>'+
       '<option value="limit">機能制限</option><option value="suspend">一時停止</option><option value="ban">永久停止</option></select></label>'+
       '<label>対象機能<select name="feature"><option value="">なし</option><option value="like">いいね</option>'+
@@ -160,11 +160,25 @@ export function mountReportAdmin(root:Element,key:string) {
       const issue=form.hasAttribute('data-penalty-issue')
       const until=String(fields.get('until')??'')
       button.disabled=true
-      void call<string>(issue?'issue_safety_penalty':'revoke_safety_penalty',issue?{
-        p_member:fields.get('member'),p_kind:fields.get('kind'),p_member_reason:fields.get('memberReason'),
-        p_internal_reason:fields.get('internalReason'),p_confirm:true,p_feature:fields.get('feature')||null,
-        p_until:until?new Date(until).toISOString():null,
-      }:{p_id:fields.get('id'),p_reason:fields.get('reason'),p_confirm:true})
+      const execute=async()=>{
+        const prior=fields.get('prior')
+        const terms={p_kind:fields.get('kind'),p_member_reason:fields.get('memberReason'),
+          p_internal_reason:fields.get('internalReason'),p_feature:fields.get('feature')||null,
+          p_until:until?new Date(until).toISOString():null}
+        if(issue&&prior){
+          const intent=await call<string>('begin_penalty_correction',{p_penalty:prior})
+          const factors=await client.auth.mfa.listFactors()
+          const factor=factors.data?.totp.find(item=>item.status==='verified')
+          const code=factor?window.prompt('この処分訂正専用の認証コードを入力してください。'):null
+          if(!factor||!code||!/^[0-9]{6}$/.test(code)||stop.signal.aborted)throw new Error('verification required')
+          const verified=await client.auth.mfa.challengeAndVerify({factorId:factor.id,code})
+          if(verified.error)throw verified.error
+          return call<string>('correct_safety_penalty',{...terms,p_penalty:prior,p_intent:intent,p_correction_reason:fields.get('correctionReason')})
+        }
+        if(issue)return call<string>('issue_safety_penalty',{...terms,p_member:fields.get('member'),p_confirm:true})
+        return call<string>('revoke_safety_penalty',{p_id:fields.get('id'),p_reason:fields.get('reason'),p_confirm:true})
+      }
+      void execute()
         .then(id=>say(id?'処分ID '+id:'解除しました。')).catch(failed).finally(()=>{button.disabled=false})
     }
   }

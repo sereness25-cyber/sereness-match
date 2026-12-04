@@ -467,6 +467,22 @@ signalRevision=ok(await get(reportOperator,'list_signal_reviews',{p_rule:'search
 ok(await get(reportOperator,'manage_signal_review',{p_id:signal.id,p_expected:signalRevision,p_action:'review',p_reason:'Fictional false positive',p_state:'false_positive'}))
 assert.equal(sql("select count(*) from public.audit_logs where request_key="+id(signal.id)+" and action like 'safety_signal_%'"),'3')
 
+const correctionAdmin=await fixture('penalty-correction-admin')
+sql("insert into public.admins(id,auth_user_id,display_name,role_id,is_active) values ("+
+  [id(randomUUID()),id(correctionAdmin.id),"'Fictional correction admin'",id(reportRole),'true'].join(',')+"); "+
+  "insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code='safety.penalties.correct'")
+const correctionIntent=ok(await get(correctionAdmin,'begin_penalty_correction',{p_penalty:warning.id}))
+const correctionArgs={p_penalty:warning.id,p_intent:correctionIntent,p_kind:'caution',
+  p_member_reason:'Fictional corrected notice',p_internal_reason:'Fictional internal note',p_correction_reason:'Fictional correction'}
+denied(await get(correctionAdmin,'correct_safety_penalty',correctionArgs))
+await enrollFixtureTotp(correctionAdmin.client)
+const corrected=ok(await get(correctionAdmin,'correct_safety_penalty',correctionArgs))
+denied(await get(correctionAdmin,'correct_safety_penalty',correctionArgs))
+assert.equal(sql('select count(*) from member_private.safety_penalty_corrections where prior_id='+id(warning.id)+' and replacement_id='+id(corrected)),'1')
+assert.equal(sql("select count(*) from member_private.matching_events where entity_id="+id(corrected)+
+  " and recipient_id="+id(favoriteTarget.id)+" and event_type='safety_penalty_corrected'"),'1')
+
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
 const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)
 ok(await get(reportOperator,'manage_report_case',{
