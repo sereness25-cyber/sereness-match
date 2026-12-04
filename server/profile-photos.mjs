@@ -37,6 +37,8 @@ export function createProfilePhotoHandler({url,publishableKey,serviceKey}) {
       const authenticated=()=>createClient(url,publishableKey,{
         ...options,global:{headers:{Authorization:'Bearer '+bearer[1]}},
       })
+      const session=await authenticated().rpc('current_member_session_live')
+      if(session.error||session.data!==true)throw new PhotoError(401)
       const evidenceStorage=server.storage.from('report-photo-evidence')
       if(request.method==='POST'&&route.searchParams.has('evidence-read')){
         const body=JSON.parse((await readBody(request,2048)).toString('utf8'))

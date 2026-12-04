@@ -161,6 +161,17 @@ if (migration) {
   assert.deepEqual(photoRace.map(result=>result.status).sort(),[201,404])
   assert.equal((await put()).status,404)
   assert.equal((await (await access(alice)).json()).length,6)
+  const otherDevice=createClient(api,key,options)
+  const sameMember=await otherDevice.auth.signInWithPassword({email:'p2-bob@example.com',password})
+  assert.equal(sameMember.error,null)
+  const token=sameMember.data.session.access_token
+  const sessionId=JSON.parse(Buffer.from(token.split('.')[1],'base64url')).session_id
+  assert.match(sessionId,/^[a-f0-9-]{36}$/)
+  execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',"delete from auth.sessions where id='"+sessionId+"'"],{stdio:'ignore'})
+  assert.equal((await handler(new Request(api+'/profile-photos?target='+alice.id,{headers:{
+    Authorization:'Bearer '+token,
+  }}))).status,401)
+
 }
 
 if(execFileSync('psql',[db,'-At','-c',
