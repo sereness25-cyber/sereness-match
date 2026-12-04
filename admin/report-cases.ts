@@ -365,6 +365,49 @@ export function mountReportAdmin(root:Element,key:string) {
         if(output?.isConnected)output.textContent=JSON.stringify(result,null,2)
       }).catch(failed)
     })
+    const recover = document.createElement('button')
+    recover.type = 'button'
+    recover.textContent = '孤立ファイルの回収候補を表示'
+    const candidates = document.createElement('ul')
+    view.querySelector('form')!.before(recover,candidates)
+    recover.onclick = async () => {
+      recover.disabled = true
+      candidates.replaceChildren()
+      try {
+        const rows = await call<{id:string;bucket_id:string;created_at:string}[]>('list_safety_orphans',{})
+        if (!candidates.isConnected) return
+        if (!rows.length) say('回収候補はありません。')
+        for (const row of rows) {
+          const item = document.createElement('li')
+          const remove = document.createElement('button')
+          remove.type = 'button'
+          remove.textContent = '候補を回収'
+          item.append(document.createTextNode([row.bucket_id,row.id,row.created_at].join(' · ')+' '),remove)
+          candidates.append(item)
+          remove.onclick = async () => {
+            if (!window.confirm('参照のないファイルを削除します。回収を実行しますか？')) return
+            remove.disabled = true
+            try {
+              const intent = await call<string>('begin_safety_orphan_recovery',{p_object:row.id})
+              const factors = await client.auth.mfa.listFactors()
+              const factor = factors.data?.totp.find(value=>value.status==='verified')
+              const code = window.prompt('このファイルの回収を認可する認証コード')
+              if (!factor || !code || !/^[0-9]{6}$/.test(code) || !item.isConnected) return
+              const verified = await client.auth.mfa.challengeAndVerify({factorId:factor.id,code})
+              if (verified.error || !item.isConnected) throw new Error('authorization unavailable')
+              const response = await fetch('/api/verification/orphan-recover',{
+                method:'POST',signal:stop.signal,
+                headers:{Authorization:'Bearer '+verified.data.access_token,'Content-Type':'application/json'},
+                body:JSON.stringify({object:row.id,intent}),
+              })
+              if (!response.ok) throw new Error('recovery unavailable')
+              item.remove()
+              say('孤立ファイルを回収しました。')
+            } catch {failed()} finally {remove.disabled=false}
+          }
+        }
+      } catch {failed()} finally {recover.disabled=false}
+    }
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget as HTMLFormElement)

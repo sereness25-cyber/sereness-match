@@ -11,7 +11,7 @@ const { Request, Response } = globalThis
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const formats = new Map([['image/jpeg', 'jpeg'], ['image/png', 'png']])
 const actions = new Set(['list', 'assign', 'sign', 'decide', 'resubmit', 'delete', 'audit'])
-const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view','attachment-upload','attachment-read'])
+const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view','attachment-upload','attachment-read','orphan-recover'])
 class RequestError extends Error {
   constructor(status) {
     super('verification request rejected')
@@ -212,6 +212,21 @@ export function createVerificationHandler({
       }
       if (!data || typeof data !== 'object' || Array.isArray(data) ||
           (action === 'assign' && !uuid.test(data.admin ?? ''))) throw new RequestError(400)
+
+      if (action === 'orphan-recover') {
+        if (!uuid.test(data.object ?? '') || !uuid.test(data.intent ?? '')) throw new RequestError(400)
+        const claim = await userApi.rpc('claim_safety_orphan', {p_object:data.object,p_intent:data.intent})
+        if (claim.error || !claim.data) throw new RequestError(403)
+        const {bucket,name,exists} = claim.data
+        if (!['report-photo-evidence','safety-case-attachments'].includes(bucket)) throw new RequestError(503)
+        try {
+          if (exists) await server.storage.from(bucket).remove([name])
+        } finally {
+          const finished = await server.rpc('finish_safety_orphan', {p_intent:data.intent})
+          if (finished.error || finished.data !== true) throw new RequestError(503)
+        }
+        return result({removed:true})
+      }
 
       const authorizeDocument=async operation=>{
         if(!uuid.test(data.intent??''))throw new RequestError(403)

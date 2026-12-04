@@ -476,6 +476,28 @@ ok(await orphanBucket.upload(orphanPath,orphanBytes,{contentType:'image/webp'}))
 const findings=ok(await get(reportOperator,'inspect_photo_evidence_recovery'))
 assert.ok(findings.some(item=>item.kind==='orphan_object'&&item.object_reference===orphanPath))
 assert.deepEqual(Buffer.from(await ok(await orphanBucket.download(orphanPath)).arrayBuffer()),orphanBytes)
+const recoveryAdmin=await fixture('storage-recovery-admin')
+const recoveryAdminId=randomUUID()
+sql("insert into public.admins(id,auth_user_id,display_name,role_id,is_active) values ("+
+  [id(recoveryAdminId),id(recoveryAdmin.id),"'Fictional recovery admin'",id(reportRole),'true'].join(',')+"); "+
+  "insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code='safety.storage.recover'; "+
+  "update storage.objects set created_at=now()-interval '25 hours' where bucket_id='report-photo-evidence' and name='"+orphanPath+"'")
+const orphanId=sql("select id from storage.objects where bucket_id='report-photo-evidence' and name='"+orphanPath+"'")
+denied(await get(favoriteActor,'begin_safety_orphan_recovery',{p_object:orphanId}))
+const recoveryIntent=ok(await get(recoveryAdmin,'begin_safety_orphan_recovery',{p_object:orphanId}))
+const recoveryBody={object:orphanId,intent:recoveryIntent}
+assert.equal((await useAttachment(recoveryAdmin,'orphan-recover',{},recoveryBody)).status,403)
+await enrollFixtureTotp(recoveryAdmin.client)
+const recoveryCandidates=ok(await get(recoveryAdmin,'list_safety_orphans'))
+assert.ok(recoveryCandidates.some(item=>item.id===orphanId))
+assert.equal((await useAttachment(recoveryAdmin,'orphan-recover',{},recoveryBody)).status,200)
+assert.ok((await orphanBucket.download(orphanPath)).error)
+assert.equal(sql('select count(*) from storage.objects where id='+id(orphanId)),'0')
+assert.equal((await useAttachment(recoveryAdmin,'orphan-recover',{},recoveryBody)).status,403)
+assert.equal((await useAttachment(favoriteActor,'attachment-read',{id:attachedId},{})).status,200)
+assert.equal(sql("select count(*) from public.audit_logs where request_key="+id(recoveryIntent)+
+  " and action in ('safety_orphan_claim','safety_orphan_result') and outcome='success'"),'2')
 
 sql("update member_private.safety_signal_rules set threshold=2 where code in ('search_volume','profile_detail_volume')")
 for(let i=0;i<4;i++){
