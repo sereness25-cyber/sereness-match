@@ -719,22 +719,55 @@ try {
   sql('drop table public.'+realtimeTable)
 }
 
-for(const concurrency of [1,5,10,20]){
+async function measureHttp(label,concurrency,invoke){
   const times=[]
   const failures=[]
+  const started=performance.now()
   for(let batch=0;batch<3;batch++){
     await Promise.all(Array.from({length:concurrency},async (_,index)=>{
       const start=performance.now()
-      const call=index%2===0?'add_favorite':'remove_favorite'
-      const result=await get(support,call,{p_target:premium.id})
+      const result=await invoke(index)
       times.push(performance.now()-start)
       if(result.error)failures.push(result.error.code)
     }))
   }
   times.sort((a,b)=>a-b)
   const percentile=p=>Math.round(times[Math.ceil(times.length*p)-1]*10)/10
-  console.log(JSON.stringify({benchmark:'favorite pair write, local HTTP',concurrency,
-    samples:times.length,median_ms:percentile(0.5),p95_ms:percentile(0.95),failures:failures.length}))
-  assert.deepEqual(failures,[])
+  console.log(JSON.stringify({benchmark:label,concurrency,samples:times.length,median_ms:percentile(0.5),
+    p95_ms:percentile(0.95),max_ms:percentile(1),requests_per_second:Math.round(times.length*1000/(performance.now()-started)),
+    failures:failures.length,error_codes:[...new Set(failures)]}))
+  assert.deepEqual(failures,[],label)
+}
+for(const concurrency of [1,5,10,20]){
+  await measureHttp('favorite pair write, local HTTP',concurrency,index=>
+    get(support,index%2===0?'add_favorite':'remove_favorite',{p_target:premium.id}))
+}
+
+const ordinaryReadActors=[support,signalSender,signalRecipient,recoveryAdmin,retryAdmin]
+const readOperations=[
+  ['account_security_summary',ordinaryReadActors,{}],
+  ['discover_members',ordinaryReadActors,{}],
+  ['read_member_profile',ordinaryReadActors,{target:premium.id}],
+  ['like_overview',ordinaryReadActors,{}],
+  ['chat_threads',ordinaryReadActors,{}],
+  ['date_invitation_list',ordinaryReadActors,{}],
+  ['get_footprints',ordinaryReadActors,{}],
+  ['get_favorites',ordinaryReadActors,{}],
+  ['get_my_blocks',ordinaryReadActors,{}],
+  ['get_my_report_history',ordinaryReadActors,{}],
+  ['get_my_appeal_cases',ordinaryReadActors,{}],
+  ['get_my_support_inquiries',ordinaryReadActors,{}],
+  ['list_report_cases',[recoveryAdmin,retryAdmin],{}],
+  ['list_signal_reviews',[recoveryAdmin,retryAdmin],{}],
+  ['list_safety_audit',[recoveryAdmin,retryAdmin],{}],
+]
+console.log(JSON.stringify({benchmark:'isolation fixture',node:process.version,postgres:sql('show server_version'),
+  accounts:Number(sql('select count(*) from public.accounts')),messages:Number(sql('select count(*) from public.messages')),
+  reports:Number(sql('select count(*) from public.reports')),audit_entries:Number(sql('select count(*) from public.audit_logs'))}))
+for(const [name,actors,args] of readOperations){
+  ok(await get(actors[0],name,args),'benchmark warmup: '+name)
+  for(const concurrency of [1,5,10,20]){
+    await measureHttp(name+', local HTTP',concurrency,index=>get(actors[index%actors.length],name,args))
+  }
 }
 
