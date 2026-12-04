@@ -499,6 +499,30 @@ assert.equal((await useAttachment(favoriteActor,'attachment-read',{id:attachedId
 assert.equal(sql("select count(*) from public.audit_logs where request_key="+id(recoveryIntent)+
   " and action in ('safety_orphan_claim','safety_orphan_result') and outcome='success'"),'2')
 
+// Model a process exiting between Storage deletion and recording the SQL result.
+const attachmentBucket=service.storage.from('safety-case-attachments')
+const lostAttachmentPath=randomUUID()
+ok(await attachmentBucket.upload(lostAttachmentPath,attachmentBytes,{contentType:'image/png'}))
+sql("update storage.objects set created_at=now()-interval '25 hours' where bucket_id='safety-case-attachments' and name='"+lostAttachmentPath+"'")
+const lostAttachmentId=sql("select id from storage.objects where bucket_id='safety-case-attachments' and name='"+lostAttachmentPath+"'")
+const [interruptedAdmin,retryAdmin]=await Promise.all([fixture('storage-interrupted-admin'),fixture('storage-retry-admin')])
+for(const actor of [interruptedAdmin,retryAdmin]){
+  sql("insert into public.admins(id,auth_user_id,display_name,role_id,is_active) values ("+
+    [id(randomUUID()),id(actor.id),"'Fictional recovery admin'",id(reportRole),'true'].join(',')+")")
+}
+const interruptedIntent=ok(await get(interruptedAdmin,'begin_safety_orphan_recovery',{p_object:lostAttachmentId}))
+await enrollFixtureTotp(interruptedAdmin.client)
+ok(await get(interruptedAdmin,'claim_safety_orphan',{p_object:lostAttachmentId,p_intent:interruptedIntent}))
+ok(await attachmentBucket.remove([lostAttachmentPath]))
+assert.ok((await attachmentBucket.download(lostAttachmentPath)).error)
+sql("update member_private.safety_orphan_recoveries set lease_until=now()-interval '1 second' where object_id="+id(lostAttachmentId))
+const retryIntent=ok(await get(retryAdmin,'begin_safety_orphan_recovery',{p_object:lostAttachmentId}))
+await enrollFixtureTotp(retryAdmin.client)
+assert.ok(ok(await get(retryAdmin,'list_safety_orphans')).some(item=>item.id===lostAttachmentId))
+assert.equal((await useAttachment(retryAdmin,'orphan-recover',{},{object:lostAttachmentId,intent:retryIntent})).status,200)
+assert.equal(sql('select state from member_private.safety_orphan_recoveries where object_id='+id(lostAttachmentId)),'removed')
+assert.equal((await useAttachment(favoriteActor,'attachment-read',{id:attachedId},{})).status,200)
+
 const [signalSender,signalRecipient]=await Promise.all([fixture('content-sender'),fixture('content-recipient')])
 sql('update public.accounts set age_verified_at=now() where id in ('+id(signalSender.id)+','+id(signalRecipient.id)+')')
 const signalLike=ok(await get(signalSender,'send_like',{p_target:signalRecipient.id,p_kind:'normal',p_body:null,p_request:randomUUID()}))
@@ -616,6 +640,26 @@ assert.equal(sql('select status from public.accounts where id='+id(limited.id)),
 assert.equal(sql('select visibility from public.profiles where user_id='+id(limited.id)),'private')
 assert.equal(sql('select count(*) from public.report_evidence where report_id='+id(profileReport)),'1')
 
+const scopedActor=await fixture('logout-scopes')
+const sibling=createClient(url,key,options)
+const originalSession=ok(await scopedActor.client.auth.getSession()).session
+const siblingSession=ok(await sibling.auth.signInWithPassword({
+  email:scopedActor.email,password:scopedActor.password,
+})).session
+const bearerClient=token=>createClient(url,key,{...options,global:{headers:{Authorization:'Bearer '+token}}})
+const oldOriginal=bearerClient(originalSession.access_token)
+const oldSibling=bearerClient(siblingSession.access_token)
+const freshAuth=()=>createClient(url,key,options)
+ok(await scopedActor.client.auth.signOut({scope:'others'}))
+denied(await oldSibling.rpc('get_user_settings'))
+assert.ok((await freshAuth().auth.refreshSession({refresh_token:siblingSession.refresh_token})).error)
+ok(await oldOriginal.rpc('get_user_settings'))
+const renewed=ok(await scopedActor.client.auth.refreshSession()).session
+ok(await bearerClient(renewed.access_token).rpc('get_user_settings'))
+ok(await scopedActor.client.auth.signOut({scope:'global'}))
+denied(await bearerClient(renewed.access_token).rpc('get_user_settings'))
+assert.ok((await freshAuth().auth.refreshSession({refresh_token:renewed.refresh_token})).error)
+
 // This publication entry exists only for the duration of the isolated integration run.
 const realtimeTable='z2_realtime_session_probe'
 assert.equal(sql("select count(*) from pg_publication where pubname='supabase_realtime'"),'1')
@@ -649,10 +693,17 @@ try {
     assert.ok(events.has(event),'Realtime control event was not delivered')
   }
   const [firstProbe,secondProbe]=await Promise.all([subscribeProbe(revoked),subscribeProbe(control)])
-  const initial=randomUUID()
-  sql(`insert into public.${realtimeTable} values (${id(initial)},${id(revoked.id)})`)
-  await expectEvent(firstProbe.received,initial)
-  assert.equal(secondProbe.received.has(initial),false)
+  const initialEvents=[]
+  // A channel join can finish before the replication subscription is ready.
+  for(let attempt=0;attempt<30&&!initialEvents.some(event=>firstProbe.received.has(event));attempt++){
+    const initial=randomUUID()
+    initialEvents.push(initial)
+    sql(`insert into public.${realtimeTable} values (${id(initial)},${id(revoked.id)})`)
+    assert.equal(ok(await revoked.client.from(realtimeTable).select('id').eq('id',initial).single()).id,initial)
+    await delay(500)
+  }
+  assert.ok(initialEvents.some(event=>firstProbe.received.has(event)),'Realtime initial event was not delivered')
+  assert.equal(initialEvents.some(event=>secondProbe.received.has(event)),false)
   sql('delete from auth.sessions where id='+id(firstProbe.session))
   const blockedEvent=randomUUID()
   const liveEvent=randomUUID()
