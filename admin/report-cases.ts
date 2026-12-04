@@ -169,14 +169,47 @@ export function mountReportAdmin(root:Element,key:string) {
     }
   }
 
+  async function appealQueue(){
+    releaseEvidence()
+    const rows=await call<{id:string;state:string;kind:string;submission:string;revised_at:string;supplemental_answer:string|null}[]>('list_safety_appeals',{})
+    if(stop.signal.aborted)return
+    view.innerHTML='<h2>異議申し立ての再審査</h2><button type="button" data-appeal-back>通報一覧へ</button><div data-appeal-rows></div>'
+    view.querySelector<HTMLButtonElement>('[data-appeal-back]')!.onclick=queue
+    const target=view.querySelector('[data-appeal-rows]')!
+    for(const item of rows){
+      const row=document.createElement('article')
+      row.innerHTML='<h3>'+esc(item.kind)+' · '+esc(item.state)+'</h3><p>'+esc(item.submission)+'</p>'+
+        (item.supplemental_answer?'<p>'+esc(item.supplemental_answer)+'</p>':'')+
+        '<form><label>次の状態<select name="state"><option value="reviewing">確認中</option>'+
+        '<option value="awaiting_details">追加確認待ち</option><option value="accepted">認容</option>'+
+        '<option value="denied">棄却</option><option value="closed">完了</option></select></label>'+
+        '<label>会員向け説明<input name="message" maxlength="400" required></label>'+
+        '<label>監査理由<input name="reason" maxlength="400" required></label><button>変更を確認</button></form>'
+      const form=row.querySelector('form')!
+      form.onsubmit=event=>{
+        event.preventDefault()
+        const button=form.querySelector('button')!
+        if(button.disabled||!window.confirm('審査状態を変更しますか？'))return
+        button.disabled=true
+        const fields=new FormData(form)
+        void call('review_safety_appeal',{p_id:item.id,p_expected:item.revised_at,p_state:fields.get('state'),
+          p_message:fields.get('message'),p_audit_reason:fields.get('reason')}).then(()=>appealQueue())
+          .catch(failed).finally(()=>{button.disabled=false})
+      }
+      target.append(row)
+    }
+    say(rows.length?'':'再審査の対象はありません。')
+  }
+
   function queue(){
     releaseEvidence()
-    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
+    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><button type="button" data-appeal-open>異議申し立て</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
     view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
+    view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget as HTMLFormElement)
@@ -219,6 +252,7 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
     view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
+    view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const form=event.currentTarget as HTMLFormElement

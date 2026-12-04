@@ -106,7 +106,7 @@ begin
   if action in ('profile','photo') then
     actor:=new.user_id;
     if action='profile' and auth.uid() is distinct from actor then return new; end if;
-    if action='photo' and (new.state<>'ready' or old.state='ready') then return new; end if;
+    if action='photo' and (to_jsonb(new)->>'state'<>'ready' or to_jsonb(old)->>'state'='ready') then return new; end if;
   else
     actor:=new.sender_id;
   end if;

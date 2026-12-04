@@ -386,14 +386,41 @@ assert.equal(warning.kind,'warning')
 assert.ok(!('internal_reason' in warning))
 const limitation=ok(await get(reportOperator,'issue_safety_penalty',{...penaltyBase,p_kind:'limit',p_feature:'like'}))
 sql("update public.accounts set age_verified_at=now() where id in ("+id(favoriteTarget.id)+","+id(favoriteActor.id)+")")
-denied(await get(favoriteTarget,'send_like',{p_target:favoriteActor.id,p_kind:'normal',p_request:randomUUID()}))
+denied(await get(favoriteTarget,'send_like',{p_target:favoriteActor.id,p_kind:'normal',p_body:null,p_request:randomUUID()}))
 ok(await favorite(favoriteTarget,favoriteActor))
 ok(await get(reportOperator,'revoke_safety_penalty',{p_id:limitation,p_reason:'Fixture release',p_confirm:true}))
-ok(await get(favoriteTarget,'send_like',{p_target:favoriteActor.id,p_kind:'normal',p_request:randomUUID()}))
+ok(await get(favoriteTarget,'send_like',{p_target:favoriteActor.id,p_kind:'normal',p_body:null,p_request:randomUUID()}))
 const suspension=ok(await get(reportOperator,'issue_safety_penalty',{
   ...penaltyBase,p_kind:'suspend',p_until:new Date(Date.now()+3600_000).toISOString(),
 }))
 const ban=ok(await get(reportOperator,'issue_safety_penalty',{...penaltyBase,p_kind:'ban'}))
+
+const restrictedClient=createClient(url,key,options)
+ok(await restrictedClient.auth.signInWithPassword({email:favoriteTarget.email,password:favoriteTarget.password}))
+const limited={id:favoriteTarget.id,client:restrictedClient}
+denied(await get(limited,'discover_members'))
+denied(await get(favoriteActor,'submit_safety_appeal',{p_penalty:ban,p_body:'Third party'}))
+const appeal=ok(await get(limited,'submit_safety_appeal',{p_penalty:ban,p_body:'Fictional appeal'}))
+const repeatAppeal=ok(await get(limited,'submit_safety_appeal',{p_penalty:ban,p_body:'Fictional appeal'}))
+assert.equal(appeal,repeatAppeal)
+const reexaminer=await fixture('appeals-reviewer')
+sql("insert into public.admins(id,auth_user_id,display_name,role_id,is_active) values ("+
+  [id(randomUUID()),id(reexaminer.id),"'Fictional reviewer'",id(reportRole),'true'].join(',')+"); "+
+  "insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code='safety.appeals.review'")
+await enrollFixtureTotp(reexaminer.client)
+const reviewQueue=ok(await get(reexaminer,'list_safety_appeals'))
+const firstReview={p_id:appeal,p_expected:reviewQueue.find(row=>row.id===appeal).revised_at,p_state:'reviewing',
+  p_message:'Fictional review',p_audit_reason:'Fixture decision'}
+denied(await get(reportOperator,'review_safety_appeal',firstReview))
+let revised=ok(await get(reexaminer,'review_safety_appeal',firstReview))
+ok(await get(reexaminer,'review_safety_appeal',{...firstReview,p_expected:revised,p_state:'awaiting_details'}))
+ok(await get(limited,'reply_to_safety_appeal',{p_appeal:appeal,p_body:'Fictional clarification'}))
+revised=ok(await get(reexaminer,'list_safety_appeals')).find(row=>row.id===appeal).revised_at
+ok(await get(reexaminer,'review_safety_appeal',{...firstReview,p_expected:revised,p_state:'accepted'}))
+assert.ok(ok(await get(limited,'get_my_appeal_cases')).some(item=>item.appeal_id===appeal&&item.state==='accepted'))
+assert.equal(sql('select status from public.accounts where id='+id(limited.id)),'suspended')
+
 denied(await get(favoriteTarget,'get_my_safety_notices'))
 ok(await get(reportOperator,'revoke_safety_penalty',{p_id:suspension,p_reason:'Fixture temporary stop release',p_confirm:true}))
 assert.equal(sql('select status from public.accounts where id='+id(favoriteTarget.id)),'suspended')
@@ -421,3 +448,14 @@ for(let i=0;i<7;i++){
 assert.equal(sql("select hit_count from member_private.safety_signals where rule_code='reports_volume' and user_id="+id(favoriteActor.id)),'8')
 assert.equal(sql('select status from public.accounts where id='+id(favoriteActor.id)),'active')
 denied(await get(favoriteActor,'list_safety_signals'))
+
+const secondSession=createClient(url,key,options)
+ok(await secondSession.auth.signInWithPassword({email:favoriteTarget.email,password:favoriteTarget.password}))
+const peerDevice={id:favoriteTarget.id,client:secondSession}
+assert.equal((await get(limited,'withdraw_my_account',{p_confirm:false})).error?.code,'22023')
+ok(await get(limited,'withdraw_my_account',{p_confirm:true}))
+denied(await get(peerDevice,'get_user_settings'))
+denied(await get(limited,'withdraw_my_account',{p_confirm:true}))
+assert.equal(sql('select status from public.accounts where id='+id(limited.id)),'withdrawn')
+assert.equal(sql('select visibility from public.profiles where user_id='+id(limited.id)),'private')
+assert.equal(sql('select count(*) from public.report_evidence where report_id='+id(profileReport)),'1')

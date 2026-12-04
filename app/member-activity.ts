@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { escapeProfile as esc } from './member-profile'
 
-export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'|'reportHistory'|'inquiries'|'safetyNotices'
+export type ActivityMode='footprints'|'favorites'|'memberSettings'|'blocks'|'reportHistory'|'inquiries'|'safetyNotices'|'appeals'|'withdraw'
 type Peer={user_id:string;nickname:string;prefecture?:string;age?:number;photo_id?:string}
 type Entry={peer:Peer;at?:string}
 type Page={items:Entry[];cursor:{at:string;user:string}|null;unlimited?:boolean}
