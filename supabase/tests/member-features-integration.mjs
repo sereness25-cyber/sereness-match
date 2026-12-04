@@ -499,6 +499,33 @@ assert.equal((await useAttachment(favoriteActor,'attachment-read',{id:attachedId
 assert.equal(sql("select count(*) from public.audit_logs where request_key="+id(recoveryIntent)+
   " and action in ('safety_orphan_claim','safety_orphan_result') and outcome='success'"),'2')
 
+const [signalSender,signalRecipient]=await Promise.all([fixture('content-sender'),fixture('content-recipient')])
+sql('update public.accounts set age_verified_at=now() where id in ('+id(signalSender.id)+','+id(signalRecipient.id)+')')
+const signalLike=ok(await get(signalSender,'send_like',{p_target:signalRecipient.id,p_kind:'normal',p_body:null,p_request:randomUUID()}))
+const [signalMatch]=ok(await get(signalRecipient,'thank_like',{p_like:signalLike}))
+const sendSignalMessage=async body=>ok(await get(signalSender,'send_text_message',{
+  p_thread:signalMatch.conversation_id,p_body:body,p_request:randomUUID(),
+}))
+const markerCounts=()=>sql("select count(*) from member_private.safety_signals where user_id="+id(signalSender.id)+
+  " and rule_code in ('message_prohibited_marker','message_external_referral')")
+await sendSignalMessage('[z2-fixture-prohibited]')
+assert.equal(markerCounts(),'0')
+sql("update member_private.safety_signal_rules set enabled=true where code in ('message_prohibited_marker','message_external_referral')")
+try {
+  await sendSignalMessage('General website https://example.com/')
+  await sendSignalMessage('See https://referral.invalid/z2-fixture')
+  await sendSignalMessage('See https://referral.invalid/z2-fixture')
+  assert.equal(markerCounts(),'0')
+  await sendSignalMessage('See https://referral.invalid/z2-fixture')
+  assert.equal(markerCounts(),'1')
+  await sendSignalMessage('A quotation: ［Ｚ２-fixture-prohibited］')
+  await sendSignalMessage('Another quotation: [z2-fixture-prohibited]')
+  assert.equal(markerCounts(),'2')
+  assert.equal(sql('select status from public.accounts where id='+id(signalSender.id)),'active')
+} finally {
+  sql("update member_private.safety_signal_rules set enabled=false where code in ('message_prohibited_marker','message_external_referral')")
+}
+
 sql("update member_private.safety_signal_rules set threshold=2 where code in ('search_volume','profile_detail_volume')")
 for(let i=0;i<4;i++){
   ok(await get(support,'discover_members'))
@@ -589,6 +616,57 @@ assert.equal(sql('select status from public.accounts where id='+id(limited.id)),
 assert.equal(sql('select visibility from public.profiles where user_id='+id(limited.id)),'private')
 assert.equal(sql('select count(*) from public.report_evidence where report_id='+id(profileReport)),'1')
 
+// This publication entry exists only for the duration of the isolated integration run.
+const realtimeTable='z2_realtime_session_probe'
+assert.equal(sql("select count(*) from pg_publication where pubname='supabase_realtime'"),'1')
+sql(`create table public.${realtimeTable}(id uuid primary key,recipient uuid not null);
+  alter table public.${realtimeTable} enable row level security;
+  grant select on public.${realtimeTable} to authenticated;
+  create policy recipient_live on public.${realtimeTable} for select to authenticated
+    using (recipient=auth.uid() and public.current_member_session_live());
+  alter publication supabase_realtime add table public.${realtimeTable}`)
+const realtimeChannels=[]
+try {
+  const [revoked,control]=await Promise.all([fixture('realtime-revoked'),fixture('realtime-control')])
+  async function subscribeProbe(actor) {
+    const token=ok(await actor.client.auth.getSession()).session.access_token
+    await actor.client.realtime.setAuth(token)
+    const received=new Set()
+    const channel=actor.client.channel('z2-'+actor.id).on('postgres_changes',
+      {event:'INSERT',schema:'public',table:realtimeTable},event=>received.add(event.new.id))
+    realtimeChannels.push([actor.client,channel])
+    await new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(new Error('Realtime subscription timed out')),10000)
+      channel.subscribe((status,error)=>{
+        if(status==='SUBSCRIBED'){clearTimeout(timeout);resolve()}
+        if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){clearTimeout(timeout);reject(error??new Error(status))}
+      })
+    })
+    return {received,session:JSON.parse(Buffer.from(token.split('.')[1],'base64url')).session_id}
+  }
+  async function expectEvent(events,event) {
+    for(let retry=0;retry<100&&!events.has(event);retry++)await delay(100)
+    assert.ok(events.has(event),'Realtime control event was not delivered')
+  }
+  const [firstProbe,secondProbe]=await Promise.all([subscribeProbe(revoked),subscribeProbe(control)])
+  const initial=randomUUID()
+  sql(`insert into public.${realtimeTable} values (${id(initial)},${id(revoked.id)})`)
+  await expectEvent(firstProbe.received,initial)
+  assert.equal(secondProbe.received.has(initial),false)
+  sql('delete from auth.sessions where id='+id(firstProbe.session))
+  const blockedEvent=randomUUID()
+  const liveEvent=randomUUID()
+  sql(`insert into public.${realtimeTable} values
+    (${id(blockedEvent)},${id(revoked.id)}),(${id(liveEvent)},${id(control.id)})`)
+  await expectEvent(secondProbe.received,liveEvent)
+  await delay(1000)
+  assert.equal(firstProbe.received.has(blockedEvent),false)
+  assert.equal(secondProbe.received.has(blockedEvent),false)
+  console.log('Phase 11-Z2 Realtime: subscribed, received own event, revoked old session, live control delivered')
+} finally {
+  await Promise.allSettled(realtimeChannels.map(([client,channel])=>client.removeChannel(channel)))
+  sql('drop table public.'+realtimeTable)
+}
 
 for(const concurrency of [1,5,10,20]){
   const times=[]

@@ -219,12 +219,12 @@ export function createVerificationHandler({
         if (claim.error || !claim.data) throw new RequestError(403)
         const {bucket,name,exists} = claim.data
         if (!['report-photo-evidence','safety-case-attachments'].includes(bucket)) throw new RequestError(503)
-        try {
-          if (exists) await server.storage.from(bucket).remove([name])
-        } finally {
-          const finished = await server.rpc('finish_safety_orphan', {p_intent:data.intent})
-          if (finished.error || finished.data !== true) throw new RequestError(503)
+        if (exists) {
+          // A request failure can still mean Storage committed the delete.
+          try { await server.storage.from(bucket).remove([name]) } catch { /* Verify independently below. */ }
         }
+        const finished = await server.rpc('finish_safety_orphan', {p_intent:data.intent})
+        if (finished.error || finished.data !== true) throw new RequestError(503)
         return result({removed:true})
       }
 
