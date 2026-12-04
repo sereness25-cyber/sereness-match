@@ -1,3 +1,4 @@
+import { createVerificationHandler } from '../../server/verification.mjs'
 import sharp from 'sharp'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -370,6 +371,31 @@ ok(await get(reportOperator,'reply_to_support_inquiry',{
 const timeline=ok(await get(favoriteActor,'get_my_support_inquiries'))[0].replies
 assert.deepEqual(timeline.map(item=>item.staff),[true,false,true])
 assert.ok(timeline.every(item=>!('admin_actor' in item)&&!('account_actor' in item)))
+
+const supportAttachmentHandler=createVerificationHandler({url,publishableKey:key,serviceKey,workspaceOnly:true})
+async function useAttachment(actor,action,params,body,mime='application/json'){
+  const session=ok(await actor.client.auth.getSession()).session
+  return supportAttachmentHandler(new Request(url+'/api/verification/'+action+'?'+new URLSearchParams(params),{
+    method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':mime},
+    body:mime==='application/json'?JSON.stringify(body):body,
+  }))
+}
+const attachmentBytes=await sharp({create:{width:5,height:5,channels:3,background:'#e9c7b6'}}).png().toBuffer()
+const inquiryAttachment={kind:'inquiry',case:inquiry,reply:replyId,operation:randomUUID()}
+assert.equal((await useAttachment(favoriteTarget,'attachment-upload',inquiryAttachment,attachmentBytes,'image/png')).status,403)
+assert.equal((await useAttachment(favoriteActor,'attachment-upload',inquiryAttachment,attachmentBytes,'image/jpeg')).status,415)
+const attached=await useAttachment(favoriteActor,'attachment-upload',inquiryAttachment,attachmentBytes,'image/png')
+assert.equal(attached.status,201)
+const attachedId=(await attached.json()).id
+const duplicateAttachment=await useAttachment(favoriteActor,'attachment-upload',inquiryAttachment,attachmentBytes,'image/png')
+assert.equal(duplicateAttachment.status,201)
+assert.equal((await duplicateAttachment.json()).id,attachedId)
+const attachmentList=ok(await get(favoriteActor,'list_my_safety_attachments',{p_kind:'inquiry',p_case:inquiry}))
+assert.equal(attachmentList[0].reply,replyId)
+assert.equal((await useAttachment(favoriteActor,'attachment-read',{id:attachedId},{})).status,200)
+assert.equal((await useAttachment(favoriteTarget,'attachment-read',{id:attachedId},{})).status,403)
+assert.ok((await favoriteActor.client.storage.from('safety-case-attachments').download(attachedId)).error)
+
 ok(await get(reportOperator,'close_support_inquiry',{p_inquiry:inquiry}))
 denied(await get(favoriteActor,'reply_to_support_inquiry',{...followup,p_operation:randomUUID()}))
 
@@ -404,6 +430,13 @@ denied(await get(favoriteActor,'submit_safety_appeal',{p_penalty:ban,p_body:'Thi
 const appeal=ok(await get(limited,'submit_safety_appeal',{p_penalty:ban,p_body:'Fictional appeal'}))
 const repeatAppeal=ok(await get(limited,'submit_safety_appeal',{p_penalty:ban,p_body:'Fictional appeal'}))
 assert.equal(appeal,repeatAppeal)
+
+const limitedAttachment=await useAttachment(limited,'attachment-upload',
+  {kind:'appeal',case:appeal,operation:randomUUID()},attachmentBytes,'image/png')
+assert.equal(limitedAttachment.status,201)
+const limitedAttachmentId=(await limitedAttachment.json()).id
+assert.equal((await useAttachment(limited,'attachment-read',{id:limitedAttachmentId},{})).status,200)
+
 const reexaminer=await fixture('appeals-reviewer')
 sql("insert into public.admins(id,auth_user_id,display_name,role_id,is_active) values ("+
   [id(randomUUID()),id(reexaminer.id),"'Fictional reviewer'",id(reportRole),'true'].join(',')+"); "+
@@ -482,6 +515,24 @@ denied(await get(correctionAdmin,'correct_safety_penalty',correctionArgs))
 assert.equal(sql('select count(*) from member_private.safety_penalty_corrections where prior_id='+id(warning.id)+' and replacement_id='+id(corrected)),'1')
 assert.equal(sql("select count(*) from member_private.matching_events where entity_id="+id(corrected)+
   " and recipient_id="+id(favoriteTarget.id)+" and event_type='safety_penalty_corrected'"),'1')
+
+const attachmentAdmin=await fixture('attachment-admin')
+const attachmentAdminId=randomUUID()
+sql("insert into public.admins(id,auth_user_id,display_name,role_id,is_active) values ("+
+  [id(attachmentAdminId),id(attachmentAdmin.id),"'Fictional attachment admin'",id(reportRole),'true'].join(',')+"); "+
+  "insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code='safety.attachments.read'; "+
+  "update member_private.support_inquiries set assignee="+id(attachmentAdminId)+" where id="+id(inquiry))
+denied(await get(reportOperator,'begin_attachment_read',{p_id:attachedId}))
+const downloadIntent=ok(await get(attachmentAdmin,'begin_attachment_read',{p_id:attachedId}))
+assert.equal((await useAttachment(attachmentAdmin,'attachment-read',{id:attachedId},{intent:downloadIntent})).status,403)
+await enrollFixtureTotp(attachmentAdmin.client)
+const staffImage=await useAttachment(attachmentAdmin,'attachment-read',{id:attachedId},{intent:downloadIntent})
+assert.equal(staffImage.status,200)
+const memberImage=await useAttachment(favoriteActor,'attachment-read',{id:attachedId},{})
+assert.deepEqual(Buffer.from(await staffImage.arrayBuffer()),Buffer.from(await memberImage.arrayBuffer()))
+assert.equal((await useAttachment(attachmentAdmin,'attachment-read',{id:attachedId},{intent:downloadIntent})).status,403)
+assert.equal(sql("select count(*) from public.audit_logs where action='safety_attachment_read' and request_key="+id(downloadIntent)),'1')
 
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
 const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)

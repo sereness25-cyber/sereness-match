@@ -98,8 +98,11 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
               esc(stamp.format(new Date(reply.at)))+'</p><p class="profile-bio">'+esc(reply.body)+'</p>').join(''):
               item.answer?'<p>'+esc(item.answer)+'</p>':'')+
             (item.status==='answered'?'<form data-inquiry-reply="'+esc(item.id)+'"><label>追加返信<textarea name="body" required maxlength="2000"></textarea></label><button>返信する</button></form>':'')+
-            '</article>').join(''):
+            '<div data-inquiry-attachments="'+esc(item.id)+'" data-editable="'+String(item.status!=='closed')+'"></div></article>').join(''):
             '<p>お問い合わせはありません。</p>')
+        for(const slot of content.querySelectorAll<HTMLElement>('[data-inquiry-attachments]')){
+          mountCaseAttachments(slot,client,'inquiry',slot.dataset.inquiryAttachments!,controller.signal,slot.dataset.editable==='true')
+        }
         status.textContent=''
         return
       }
@@ -245,3 +248,4 @@ export function mountFavorite(root:HTMLElement,client:SupabaseClient,target:stri
   void refresh().then(()=>{button.disabled=false}).catch(()=>{button.textContent='お気に入りは現在利用できません'})
   return ()=>controller.abort()
 }
+import { mountCaseAttachments } from './case-attachments'

@@ -25,7 +25,12 @@ export function mountAccountSafety(root:HTMLElement,client:SupabaseClient,mode:'
       (!entry.appeal_id||entry.state==='awaiting_details'?'<form data-appeal-request="'+esc(entry.appeal_id??entry.id)+
         '" data-followup="'+String(Boolean(entry.appeal_id))+'"><label>'+
         (entry.appeal_id?'追加確認への回答':'申し立て理由')+
-        '<textarea name="body" maxlength="2000" required></textarea></label><button>送信する</button></form>':'')+'</article>').join('')
+        '<textarea name="body" maxlength="2000" required></textarea></label><button>送信する</button></form>':'')+
+      (entry.appeal_id?'<div data-appeal-attachments="'+esc(entry.appeal_id)+'" data-editable="'+
+        String(['received','reviewing','awaiting_details'].includes(entry.state??''))+'"></div>':'')+'</article>').join('')
+    for(const slot of view.querySelectorAll<HTMLElement>('[data-appeal-attachments]')){
+      mountCaseAttachments(slot,client,'appeal',slot.dataset.appealAttachments!,stop.signal,slot.dataset.editable==='true')
+    }
     say(data.length?'':'申し立ての対象はありません。')
   }
   if(mode==='appeals'){
@@ -71,3 +76,4 @@ export function mountAccountSafety(root:HTMLElement,client:SupabaseClient,mode:'
   return ()=>stop.abort()
 }
 
+import { mountCaseAttachments } from './case-attachments'

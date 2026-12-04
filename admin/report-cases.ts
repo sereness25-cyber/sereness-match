@@ -106,6 +106,52 @@ export function mountReportAdmin(root:Element,key:string) {
     }
     say(rows.length?'':'お問い合わせはありません。')
   }
+  function addAttachmentReview(target:Element,kind:'inquiry'|'appeal',caseId:string){
+    const show=document.createElement('button')
+    show.type='button';show.textContent='案件の添付を確認する'
+    const files=document.createElement('div')
+    show.onclick=()=>{
+      show.disabled=true
+      void call<{id:string;mime:string;bytes:number}[]>('list_assigned_safety_attachments',{p_kind:kind,p_case:caseId})
+        .then(rows=>{
+          if(!files.isConnected)return
+          files.replaceChildren()
+          if(!rows.length)files.textContent='添付はありません。'
+          for(const item of rows){
+            const load=document.createElement('button')
+            load.type='button';load.textContent=item.mime+' · '+item.bytes+' B を表示'
+            const picture=document.createElement('div')
+            load.onclick=()=>{
+              if(load.disabled)return
+              load.disabled=true
+              void (async()=>{
+                const intent=await call<string>('begin_attachment_read',{p_id:item.id})
+                const factors=await client.auth.mfa.listFactors()
+                const factor=factors.data?.totp.find(entry=>entry.status==='verified')
+                const code=factor?window.prompt('添付取得専用の認証コードを入力してください。'):null
+                if(!factor||!code||!/^[0-9]{6}$/.test(code)||stop.signal.aborted)throw new Error('verification required')
+                const verified=await client.auth.mfa.challengeAndVerify({factorId:factor.id,code})
+                if(verified.error)throw verified.error
+                const response=await fetch('/api/verification/attachment-read?'+new URLSearchParams({id:item.id}),{
+                  method:'POST',body:JSON.stringify({intent}),cache:'no-store',signal:stop.signal,
+                  headers:{'Content-Type':'application/json',Authorization:'Bearer '+verified.data.access_token},
+                })
+                if(!response.ok)throw new Error('attachment unavailable')
+                const blob=await response.blob()
+                if(!picture.isConnected||stop.signal.aborted)return
+                releaseEvidence()
+                evidenceUrl=URL.createObjectURL(blob)
+                const image=document.createElement('img')
+                image.src=evidenceUrl;image.alt='案件の添付画像';image.style.maxWidth='18rem'
+                picture.replaceChildren(image)
+              })().catch(failed).finally(()=>{load.disabled=false})
+            }
+            files.append(load,picture)
+          }
+        }).catch(failed).finally(()=>{show.disabled=false})
+    }
+    target.append(show,files)
+  }
   async function inquiryDetail(id:string){
     const item=await call<{subject:string;body:string;status:string;replies:{staff:boolean;body:string}[]}>('read_support_inquiry',{p_inquiry:id})
     if(stop.signal.aborted)return
@@ -116,6 +162,7 @@ export function mountReportAdmin(root:Element,key:string) {
         '<button>回答を送信</button></form>':'')+
       (item.status==='answered'?'<button type="button" data-support-close>対応を完了</button>':'')
     view.querySelector<HTMLButtonElement>('[data-support-back]')!.onclick=()=>{void inquiryQueue().catch(failed)}
+    addAttachmentReview(view,'inquiry',id)
     const close=view.querySelector<HTMLButtonElement>('[data-support-close]')
     if(close) close.onclick=()=>{
       if(close.disabled||!window.confirm('対応を完了しますか？'))return
@@ -210,6 +257,7 @@ export function mountReportAdmin(root:Element,key:string) {
           p_message:fields.get('message'),p_audit_reason:fields.get('reason')}).then(()=>appealQueue())
           .catch(failed).finally(()=>{button.disabled=false})
       }
+      addAttachmentReview(row,'appeal',item.id)
       target.append(row)
     }
     say(rows.length?'':'再審査の対象はありません。')
