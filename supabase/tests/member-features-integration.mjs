@@ -688,31 +688,32 @@ try {
     })
     return {received,session:JSON.parse(Buffer.from(token.split('.')[1],'base64url')).session_id}
   }
-  async function expectEvent(events,event) {
-    for(let retry=0;retry<100&&!events.has(event);retry++)await delay(100)
-    assert.ok(events.has(event),'Realtime control event was not delivered')
-  }
   const [firstProbe,secondProbe]=await Promise.all([subscribeProbe(revoked),subscribeProbe(control)])
-  const initialEvents=[]
-  // A channel join can finish before the replication subscription is ready.
-  for(let attempt=0;attempt<30&&!initialEvents.some(event=>firstProbe.received.has(event));attempt++){
-    const initial=randomUUID()
-    initialEvents.push(initial)
-    sql(`insert into public.${realtimeTable} values (${id(initial)},${id(revoked.id)})`)
-    assert.equal(ok(await revoked.client.from(realtimeTable).select('id').eq('id',initial).single()).id,initial)
-    await delay(500)
+  const didReceive=(probe,events)=>events.some(event=>probe.received.has(event))
+  const emitWhileWaiting=async expected=>{
+    const firstEvents=[]
+    const controlEvents=[]
+    // Both channel joins must be backed by positive delivery before testing revocation.
+    for(let attempt=0;attempt<30&&!expected(firstEvents,controlEvents);attempt++){
+      const firstEvent=randomUUID(),controlEvent=randomUUID()
+      firstEvents.push(firstEvent)
+      controlEvents.push(controlEvent)
+      sql(`insert into public.${realtimeTable} values
+        (${id(firstEvent)},${id(revoked.id)}),(${id(controlEvent)},${id(control.id)})`)
+      await delay(500)
+    }
+    assert.ok(expected(firstEvents,controlEvents),'Realtime positive control was not delivered')
+    return {firstEvents,controlEvents}
   }
-  assert.ok(initialEvents.some(event=>firstProbe.received.has(event)),'Realtime initial event was not delivered')
-  assert.equal(initialEvents.some(event=>secondProbe.received.has(event)),false)
+  const baseline=await emitWhileWaiting((first,second)=>didReceive(firstProbe,first)&&didReceive(secondProbe,second))
+  assert.equal(didReceive(secondProbe,baseline.firstEvents),false)
+  assert.equal(didReceive(firstProbe,baseline.controlEvents),false)
   sql('delete from auth.sessions where id='+id(firstProbe.session))
-  const blockedEvent=randomUUID()
-  const liveEvent=randomUUID()
-  sql(`insert into public.${realtimeTable} values
-    (${id(blockedEvent)},${id(revoked.id)}),(${id(liveEvent)},${id(control.id)})`)
-  await expectEvent(secondProbe.received,liveEvent)
+  const after=await emitWhileWaiting((_first,second)=>didReceive(secondProbe,second))
+  assert.deepEqual(ok(await revoked.client.from(realtimeTable).select('id').eq('id',after.firstEvents[0])),[])
   await delay(1000)
-  assert.equal(firstProbe.received.has(blockedEvent),false)
-  assert.equal(secondProbe.received.has(blockedEvent),false)
+  assert.equal(didReceive(firstProbe,after.firstEvents),false)
+  assert.equal(didReceive(secondProbe,after.firstEvents),false)
   console.log('Phase 11-Z2 Realtime: subscribed, received own event, revoked old session, live control delivered')
 } finally {
   await Promise.allSettled(realtimeChannels.map(([client,channel])=>client.removeChannel(channel)))
