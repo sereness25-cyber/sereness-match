@@ -1,3 +1,4 @@
+import { enrollFixtureTotp } from './fixture-totp.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -168,6 +169,28 @@ if (migration) {
     const backup=await provisioner.storage.from('report-photo-evidence').download(preserved.id+'.webp')
     assert.equal(backup.error,null)
     assert.deepEqual(Buffer.from(await backup.data.arrayBuffer()),preserved.bytes)
+    const reviewerId=execFileSync('psql',[db,'-At','-c',
+      "select id from public.admins where auth_user_id='"+admin.id+"'"],{encoding:'utf8'}).trim()
+    const reportId=execFileSync('psql',[db,'-At','-c',
+      "select report_id from public.report_evidence where id='"+preserved.id+"'"],{encoding:'utf8'}).trim()
+    assert.match(reviewerId,/^[a-f0-9-]{36}$/)
+    assert.match(reportId,/^[a-f0-9-]{36}$/)
+    execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
+      "insert into public.admin_role_permissions(role_id,permission_id) select a.role_id,p.id "+
+      "from public.admins a cross join public.admin_permissions p where a.id='"+reviewerId+
+      "' and p.code='reports.evidence.read' on conflict do nothing; update public.reports set assigned_admin_id='"+
+      reviewerId+"' where id='"+reportId+"'"],{stdio:'ignore'})
+    const read=actor=>access(actor,'?evidence-read=1','POST',JSON.stringify({report:reportId,reason:'Fictional photo review'}),'application/json')
+    assert.equal((await read(bob)).status,403)
+    assert.equal((await read(admin)).status,403)
+    await enrollFixtureTotp(admin.client)
+    const evidence=await read(admin)
+    assert.equal(evidence.status,200)
+    assert.deepEqual(Buffer.from(await evidence.arrayBuffer()),preserved.bytes)
+    execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
+      "update public.reports set assigned_admin_id=null where id='"+reportId+"'"],{stdio:'ignore'})
+    assert.equal((await read(admin)).status,403)
+
   }
   assert.equal((await access(alice,'?photo='+id)).status,404)
   const second=(await (await put()).json()).id

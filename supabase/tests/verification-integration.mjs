@@ -32,7 +32,7 @@ const fixture = async handle => {
   const client = createClient(url, publishableKey, options)
   const { session } = ok(await client.auth.signInWithPassword({ email, password }), 'login fixture')
   sql('insert into public.accounts(id,status) values(' + quote(user.id) + ",'active')")
-  return { id: user.id, client, token: session.access_token }
+  return { id: user.id, client, email, password, token: session.access_token }
 }
 const [owner, other, stopped, withdrawn, reviewer, unassigned] = await Promise.all(
   ['owner', 'other', 'stopped', 'withdrawn', 'reviewer', 'unassigned'].map(fixture),
@@ -51,7 +51,7 @@ assert.equal(sql("select count(*) from pg_policies where schemaname='storage' an
 assert.equal(sql("select (not has_function_privilege('authenticated','public.verification_action(uuid,text,uuid,uuid,jsonb,uuid)','execute'))::text"), 'true')
 assert.equal(sql("select (not has_table_privilege('authenticated','public.audit_logs','UPDATE'))::text"), 'true')
 
-const server = createVerificationServer({ url, publishableKey, serviceKey, signedSeconds: 3, maxBytes: 65536 })
+const server = createVerificationServer({ url, publishableKey, serviceKey, signedSeconds: 5, maxBytes: 65536 })
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const origin = 'http://127.0.0.1:' + server.address().port
@@ -122,8 +122,16 @@ try {
   assert.ok(!(await fetch(temporary.replace(age.document, randomUUID()))).ok, 'path tamper')
   sql("delete from public.admin_role_permissions where permission_id=(select id from public.admin_permissions where code='verification.document.read') and role_id=(select id from public.admin_roles where code='verification_fixture')")
   await expect(sign(reviewer), 403, 'revoked permission denies new URLs')
-  assert.equal((await fetch(temporary)).status,200,'previous legacy URL remains usable before its deadline')
-  await delay(4100)
+  sql("update public.verification_requests set assigned_admin_id=null where id="+quote(age.request))
+  const oldSid=JSON.parse(Buffer.from(reviewer.token.split('.')[1],'base64url')).session_id
+  sql('delete from auth.sessions where id='+quote(oldSid))
+  assert.equal((await fetch(temporary)).status,200,
+    'already-issued URL stays valid after assignment, permission and session revocation')
+  const renewed=ok(await reviewer.client.auth.signInWithPassword({email:reviewer.email,password:reviewer.password}),'renew fictional reviewer session')
+  reviewer.token=renewed.session.access_token
+  sql("update public.verification_requests set assigned_admin_id="+quote(reviewerId)+" where id="+quote(age.request))
+
+  await delay(6100)
   assert.ok(!(await fetch(temporary)).ok, 'expired signed URL')
   sql("insert into public.admin_role_permissions select r.id,p.id from public.admin_roles r cross join public.admin_permissions p where r.code='verification_fixture' and p.code='verification.document.read'")
   await expect(review(reviewer, 'resubmit', age, { reason: 'resubmission' }), 200, 'request resubmission')
