@@ -130,3 +130,7 @@ Phase 11継続は330e638を基点とし、既存PR #27に追加。Phase 3〜10-A
 ## Phase 11-Z
 
 既存Issueを維持。Phase 11-Zで確認書類、写真復旧、検知、処分訂正を追加。残項目はPHASE11_FINAL_ACCEPTANCE.mdを参照。
+
+## Phase 11-Z2
+
+隔離環境に操作別TOTP付きの孤立ファイル回収、架空の本文検知ルール、Auth失効とRealtime実購読の追加試験を導入した。適用範囲と未実装項目は `PHASE11_FINAL_ACCEPTANCE.md`、回収手順は `EVIDENCE_RECOVERY_RUNBOOK.md`、購読の境界は `REALTIME_REVOCATION_REPORT.md` に記載。Phase 3〜10-Aの残課題、正式なRealtimeの保留、契約確認を含む本番公開条件を維持する。

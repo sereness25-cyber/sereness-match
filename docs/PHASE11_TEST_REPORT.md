@@ -15,3 +15,9 @@
 ## Phase 11-Z
 
 確認書類の直接Auth TOTP、操作流用・再利用拒否、写真保存後のDB失敗とリース再試行、検知担当競合、訂正と通知イベントを隔離CIに追加。
+
+## Phase 11-Z2
+
+`node supabase/tests/member-features-integration.mjs` は隔離Supabaseで、孤立写真の実削除、正当な添付の保持、Storage削除後にDB結果未確定の添付の再試行、回収認可の再利用拒否と監査、架空マーカー検知、他端末・全端末ログアウト後のJWTと更新トークン、Realtime実購読の生存対照を検証する。前進CIで通過した証跡は [e615ae1 の forward](https://github.com/sereness25-cyber/sereness-match/actions/runs/47410934187/job/145313927396)。最終コミットの結果はPR #27のChecksを参照。
+
+Windowsローカルで `npm ci`、`npm run lint`、型チェック、単体7件、Web・管理者・Pages・プレビューのビルドおよび既存Chromium回帰を確認した。npm監査は全依存・本番依存とも0件。総合ブラウザ、実機、追加の障害・競合は受入表で継続管理する。
