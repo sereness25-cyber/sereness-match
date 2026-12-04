@@ -91,12 +91,60 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector<HTMLButtonElement>('[data-case-queue]')!.onclick=queue
   }
 
+  async function inquiryQueue(){
+    releaseEvidence()
+    const rows=await call<{id:string;subject:string;status:string;category:string}[]>('list_support_inquiries',{})
+    if(stop.signal.aborted)return
+    view.innerHTML='<h2>お問い合わせ管理</h2><button type="button" data-support-back>通報へ戻る</button><div data-support-rows></div>'
+    view.querySelector<HTMLButtonElement>('[data-support-back]')!.onclick=queue
+    const output=view.querySelector('[data-support-rows]')!
+    for(const item of rows){
+      const button=document.createElement('button')
+      button.type='button';button.textContent=item.subject+' · '+item.category+' · '+item.status
+      button.onclick=()=>{void inquiryDetail(item.id).catch(failed)}
+      output.append(button,document.createElement('br'))
+    }
+    say(rows.length?'':'お問い合わせはありません。')
+  }
+  async function inquiryDetail(id:string){
+    const item=await call<{subject:string;body:string;status:string;replies:{staff:boolean;body:string}[]}>('read_support_inquiry',{p_inquiry:id})
+    if(stop.signal.aborted)return
+    view.innerHTML='<h2>'+esc(item.subject)+'</h2><p>'+esc(item.body)+'</p><p>'+esc(item.status)+'</p>'+
+      '<button type="button" data-support-back>お問い合わせ一覧</button>'+
+      item.replies.map(reply=>'<p><strong>'+(reply.staff?'運営':'会員')+'</strong> '+esc(reply.body)+'</p>').join('')+
+      (['received','reviewing'].includes(item.status)?'<form><label>回答<textarea name="answer" required maxlength="2000"></textarea></label>'+
+        '<button>回答を送信</button></form>':'')+
+      (item.status==='answered'?'<button type="button" data-support-close>対応を完了</button>':'')
+    view.querySelector<HTMLButtonElement>('[data-support-back]')!.onclick=()=>{void inquiryQueue().catch(failed)}
+    const close=view.querySelector<HTMLButtonElement>('[data-support-close]')
+    if(close) close.onclick=()=>{
+      if(close.disabled||!window.confirm('対応を完了しますか？'))return
+      close.disabled=true
+      void call('close_support_inquiry',{p_inquiry:id}).then(()=>inquiryDetail(id)).catch(failed).finally(()=>{close.disabled=false})
+    }
+    const form=view.querySelector('form')
+    let operation:{body:string;id:string}|undefined
+    if(form)form.onsubmit=event=>{
+      event.preventDefault()
+      const button=form.querySelector('button')!
+      if(button.disabled||!window.confirm('この回答を送信しますか？'))return
+      const body=String(new FormData(form).get('answer'))
+      if(operation?.body!==body)operation={body,id:crypto.randomUUID()}
+      button.disabled=true
+      const first=item.replies.length===0
+      void call(first?'answer_support_inquiry':'reply_to_support_inquiry',first?{p_id:id,p_answer:body}:
+        {p_inquiry:id,p_operation:operation.id,p_body:body,p_as_admin:true}).then(()=>inquiryDetail(id))
+        .catch(failed).finally(()=>{button.disabled=false})
+    }
+  }
+
   function queue(){
     releaseEvidence()
-    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
+    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
+    view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget as HTMLFormElement)
@@ -137,6 +185,7 @@ export function mountReportAdmin(root:Element,key:string) {
       '<label>操作理由<input name="reason" required maxlength="350"></label><button>実行</button></form><pre></pre>'
     view.querySelector<HTMLButtonElement>('[data-case-home]')!.onclick=queue
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
+    view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const form=event.currentTarget as HTMLFormElement

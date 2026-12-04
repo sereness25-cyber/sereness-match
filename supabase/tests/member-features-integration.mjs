@@ -359,6 +359,20 @@ const memberInquiry=ok(await get(favoriteActor,'get_my_support_inquiries'))[0]
 assert.equal(memberInquiry.status,'answered')
 assert.ok(['First answer','Second answer'].includes(memberInquiry.answer))
 
+const followup={p_inquiry:inquiry,p_operation:randomUUID(),p_body:'Fictional follow-up'}
+const replyId=ok(await get(favoriteActor,'reply_to_support_inquiry',followup))
+assert.equal(ok(await get(favoriteActor,'reply_to_support_inquiry',followup)),replyId)
+denied(await get(favoriteTarget,'reply_to_support_inquiry',{...followup,p_operation:randomUUID()}))
+ok(await get(reportOperator,'reply_to_support_inquiry',{
+  p_inquiry:inquiry,p_operation:randomUUID(),p_body:'Fictional second staff message',p_as_admin:true,
+}))
+const timeline=ok(await get(favoriteActor,'get_my_support_inquiries'))[0].replies
+assert.deepEqual(timeline.map(item=>item.staff),[true,false,true])
+assert.ok(timeline.every(item=>!('admin_actor' in item)&&!('account_actor' in item)))
+ok(await get(reportOperator,'close_support_inquiry',{p_inquiry:inquiry}))
+denied(await get(favoriteActor,'reply_to_support_inquiry',{...followup,p_operation:randomUUID()}))
+
+
 
 
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))

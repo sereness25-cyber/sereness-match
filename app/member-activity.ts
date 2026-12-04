@@ -72,7 +72,7 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
         return
       }
       if(mode==='inquiries'){
-        const items=await call<{subject:string;status:string;answer:string|null}[]>('get_my_support_inquiries')
+        const items=await call<{id:string;subject:string;status:string;answer:string|null;replies?:{staff:boolean;at:string;body:string}[]}[]>('get_my_support_inquiries')
         if(controller.signal.aborted)return
         const labels:Record<string,string>={received:'受付済み',reviewing:'対応中',answered:'回答済み',closed:'完了'}
         const options={account:'アカウント',age:'年齢確認',identity:'本人確認',payment:'決済',points:'ポイント',
@@ -83,7 +83,12 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
           '<label>お問い合わせ内容<textarea required maxlength="2000" name="body"></textarea></label>'+
           '<button>送信を確認する</button></form><h3>お問い合わせ履歴</h3>'+
           (items.length?items.map(item=>'<article><h4>'+esc(item.subject)+'</h4><p>'+
-            esc(labels[item.status]??'受付済み')+'</p>'+(item.answer?'<p>'+esc(item.answer)+'</p>':'')+'</article>').join(''):
+            esc(labels[item.status]??'受付済み')+'</p>'+
+            (item.replies?.length?item.replies.map(reply=>'<p><strong>'+(reply.staff?'運営':'あなた')+'</strong> '+
+              esc(stamp.format(new Date(reply.at)))+'</p><p class="profile-bio">'+esc(reply.body)+'</p>').join(''):
+              item.answer?'<p>'+esc(item.answer)+'</p>':'')+
+            (item.status==='answered'?'<form data-inquiry-reply="'+esc(item.id)+'"><label>追加返信<textarea name="body" required maxlength="2000"></textarea></label><button>返信する</button></form>':'')+
+            '</article>').join(''):
             '<p>お問い合わせはありません。</p>')
         status.textContent=''
         return
@@ -134,6 +139,21 @@ export function mountActivity(root:HTMLElement,client:SupabaseClient,mode:Activi
   more.addEventListener('click',()=>void load(true))
   root.addEventListener('submit',event=>{
     const form=event.target
+    if(form instanceof HTMLFormElement&&form.hasAttribute('data-inquiry-reply')){
+      event.preventDefault()
+      if(pending||!window.confirm('追加返信を送信しますか？'))return
+      const details={p_inquiry:form.dataset.inquiryReply,p_body:String(new FormData(form).get('body'))}
+      const fingerprint=JSON.stringify(details)
+      if(inquiryRequest?.fingerprint!==fingerprint)inquiryRequest={fingerprint,id:crypto.randomUUID()}
+      const button=form.querySelector('button')!
+      pending=true;button.disabled=true
+      void call('reply_to_support_inquiry',{...details,p_operation:inquiryRequest.id}).then(()=>{
+        pending=false;inquiryRequest=undefined
+        return load()
+      }).catch(()=>{pending=false;button.disabled=false;status.textContent='返信できませんでした。同じ内容で再試行できます。'})
+      return
+    }
+
     if(form instanceof HTMLFormElement&&form.hasAttribute('data-support-inquiry')){
       event.preventDefault()
       if(pending||!window.confirm('この内容でお問い合わせを送信しますか？'))return

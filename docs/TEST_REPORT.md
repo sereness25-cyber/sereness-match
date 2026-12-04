@@ -114,3 +114,7 @@ Aの共通セッション判定・権限失効、Bのブロック一覧と解除
 ## Phase 11 継続開発
 
 Phase 11の追加試験はPHASE11_TEST_REPORT.mdとPR #27のCIを参照。
+
+## Phase 11 最終継続の追加差分
+
+Phase 11の追加検証はPHASE11_TEST_REPORT.mdと既存PR #27のCIを参照。
