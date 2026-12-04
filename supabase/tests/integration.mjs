@@ -120,6 +120,20 @@ if (migration) {
   execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
     "update public.profile_photos set moderation_status='approved' where user_id='"+alice.id+"'"],{stdio:'ignore'})
   assert.equal((await access(bob,'?photo='+id)).status,200)
+  const evidenceReady=execFileSync('psql',[db,'-At','-c',
+    "select to_regprocedure('public.begin_photo_report(uuid,uuid)') is not null"],{encoding:'utf8'}).trim()==='t'
+  let preserved
+  if(evidenceReady){
+    const reportRequest='?photo='+id+'&report='+randomUUID()
+    const original=await access(bob,'?photo='+id)
+    const result=await access(bob,reportRequest,'POST')
+    assert.equal(result.status,201)
+    preserved={id:(await result.json()).id,bytes:Buffer.from(await original.arrayBuffer())}
+    const replay=await access(bob,reportRequest,'POST')
+    assert.equal((await replay.json()).id,preserved.id)
+    assert.ok((await bob.client.storage.from('report-photo-evidence').download(preserved.id+'.webp')).error)
+  }
+
   resultRows(await bob.client.rpc('block_member',{p_target:alice.id}),'block profile owner')
   assert.equal((await access(bob,'?photo='+id)).status,404)
   assert.equal(resultRows(await bob.client.rpc('read_member_profile',{target:alice.id}),'blocked profile'),null)
@@ -129,6 +143,11 @@ if (migration) {
   const changed=await put('?replace='+id)
   assert.equal(changed.status,201)
   const replacement=(await changed.json()).id
+  if(preserved){
+    const backup=await provisioner.storage.from('report-photo-evidence').download(preserved.id+'.webp')
+    assert.equal(backup.error,null)
+    assert.deepEqual(Buffer.from(await backup.data.arrayBuffer()),preserved.bytes)
+  }
   assert.equal((await access(alice,'?photo='+id)).status,404)
   const second=(await (await put()).json()).id
   const reorderBody=JSON.stringify({expected:[replacement,second],order:[second,replacement]})

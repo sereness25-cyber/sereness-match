@@ -267,7 +267,7 @@ export async function mountEmailAuth(
           const panel=section.querySelector('[data-profile-completion]')
           if (updated && panel && profile?.user_id===target) panel.innerHTML=completionPanel(updated)
         }).catch(()=>{})
-      })
+      },next==='profilePeer')
     }
     feedback(message)
   }

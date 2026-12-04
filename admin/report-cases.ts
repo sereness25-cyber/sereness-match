@@ -41,6 +41,7 @@ export function mountReportAdmin(root:Element,key:string) {
   }
   const failed=()=>say('操作できませんでした。権限または最新の状態をご確認ください。')
   function authenticator(){
+    releaseEvidence()
     view.innerHTML='<h2>認証アプリ</h2><button type="button" data-mfa-enroll>認証アプリを登録</button>'+
       '<button type="button" data-case-queue>通報一覧へ</button><div data-mfa-qr></div>'+
       '<form><label>認証コード<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>'+
@@ -91,6 +92,7 @@ export function mountReportAdmin(root:Element,key:string) {
   }
 
   function queue(){
+    releaseEvidence()
     view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
@@ -105,7 +107,26 @@ export function mountReportAdmin(root:Element,key:string) {
     query.p_before=null;query.p_before_id=null
     void list().catch(failed)
   }
+  let evidenceUrl:string|undefined
+  const releaseEvidence=()=>{if(evidenceUrl)URL.revokeObjectURL(evidenceUrl);evidenceUrl=undefined}
+  async function photoEvidence(item:Case,reason:FormDataEntryValue|null,output:HTMLElement){
+    const {data:{session}}=await client.auth.getSession()
+    if(!session)throw new Error('session required')
+    const response=await fetch('/api/profile-photos?evidence-read=1',{
+      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},
+      body:JSON.stringify({report:item.id,reason}),cache:'no-store',signal:stop.signal,
+    })
+    if(!response.ok)throw new Error('evidence unavailable')
+    const blob=await response.blob()
+    if(!output.isConnected||stop.signal.aborted)return
+    evidenceUrl=URL.createObjectURL(blob)
+    const picture=document.createElement('img')
+    picture.alt='保全した通報写真'
+    picture.src=evidenceUrl
+    output.replaceChildren(picture)
+  }
   function detail(item:Case){
+    releaseEvidence()
     view.innerHTML='<h2>通報 '+esc(item.id)+'</h2><button type="button" data-case-home>一覧へ戻る</button>'+
       '<form><label>操作<select name="action"><option value="assign">担当設定・解除</option>'+
       '<option value="status">状態を変更</option><option value="evidence">証拠を取得</option></select></label>'+
@@ -126,8 +147,11 @@ export function mountReportAdmin(root:Element,key:string) {
       const action=fields.get('action')
       const reason=fields.get('reason')
       const result=view.querySelector('pre')!
+      releaseEvidence()
       result.replaceChildren()
-      const task=action==='evidence'
+      const task=action==='evidence'&&item.target_type==='profile_photo'
+        ?photoEvidence(item,reason,result)
+        :action==='evidence'
         ?call<unknown>('read_report_evidence',{p_report:item.id,p_reason:reason}).then(rows=>{
           if(result.isConnected&&!stop.signal.aborted)result.textContent=JSON.stringify(rows,null,2)
         })
@@ -148,6 +172,6 @@ export function mountReportAdmin(root:Element,key:string) {
     void client.auth.signInWithPassword({email:String(fields.get('email')),password:String(fields.get('password'))})
       .then(({error})=>{if(stop.signal.aborted)return;if(error)failed();else queue()}).finally(()=>{button.disabled=false})
   }
-  return ()=>{stop.abort();void client.auth.signOut({scope:'local'})}
+  return ()=>{stop.abort();releaseEvidence();void client.auth.signOut({scope:'local'})}
 }
 

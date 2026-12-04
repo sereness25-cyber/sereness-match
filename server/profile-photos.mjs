@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
+import { createHash,randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { Readable } from 'node:stream'
 import { URL } from 'node:url'
@@ -34,6 +34,54 @@ export function createProfilePhotoHandler({url,publishableKey,serviceKey}) {
       const target=route.searchParams.get('target')??user.id
       const replacement=route.searchParams.get('replace')
       if([photo,target,replacement].some(id=>id!==null && !uuid.test(id))) throw new PhotoError(400)
+      const authenticated=()=>createClient(url,publishableKey,{
+        ...options,global:{headers:{Authorization:'Bearer '+bearer[1]}},
+      })
+      const evidenceStorage=server.storage.from('report-photo-evidence')
+      if(request.method==='POST'&&route.searchParams.has('evidence-read')){
+        const body=JSON.parse((await readBody(request,2048)).toString('utf8'))
+        const access=await authenticated().rpc('authorize_photo_evidence',{p_report:body.report,p_reason:body.reason})
+        if(access.error||!access.data)throw new PhotoError(403)
+        const object=await evidenceStorage.download(access.data.path)
+        if(object.error)throw new PhotoError(404)
+        const bytes=Buffer.from(await object.data.arrayBuffer())
+        if(bytes.length!==access.data.bytes||createHash('sha256').update(bytes).digest('hex')!==access.data.sha256)
+          throw new PhotoError(503)
+        return new Response(bytes,{headers:{...headers,'Content-Type':'image/webp'}})
+      }
+      if(request.method==='POST'&&photo&&route.searchParams.has('report')){
+        const operation=route.searchParams.get('report')
+        if(!uuid.test(operation))throw new PhotoError(400)
+        const reservation=await authenticated().rpc('begin_photo_report',{p_photo:photo,p_operation:operation})
+        if(reservation.error)throw new PhotoError(403)
+        const id=reservation.data.evidence
+        if(reservation.data.state==='ready')return json({id},201)
+        const track=async extra=>{
+          const result=await server.rpc('photo_evidence_storage',{p_evidence:id,p_actor:user.id,...extra})
+          if(result.error)throw new PhotoError(503)
+          return result.data
+        }
+        const pending=await track({})
+        try{
+          let object=await evidenceStorage.download(pending.destination)
+          if(object.error){
+            const source=await storage.download(pending.source)
+            if(source.error)throw new PhotoError(404)
+            const upload=await evidenceStorage.upload(pending.destination,source.data,{
+              upsert:false,contentType:'image/webp',cacheControl:'0',
+            })
+            object=upload.error?await evidenceStorage.download(pending.destination):source
+          }
+          if(object.error)throw new PhotoError(503)
+          const bytes=Buffer.from(await object.data.arrayBuffer())
+          await track({p_sha:createHash('sha256').update(bytes).digest('hex'),p_bytes:bytes.length})
+          return json({id},201)
+        }catch(error){
+          await track({p_failed:true}).catch(()=>{})
+          throw error
+        }
+      }
+
       const call=async (action,params={})=>{
         const reply=await server.rpc('profile_photo_action',{actor:user.id,action,...params})
         if(reply.error) throw new PhotoError(503)
