@@ -29,7 +29,7 @@ begin
     raise exception 'recent account sign-in required' using errcode='42501';
   end if;
   perform 1 from public.accounts a join auth.users u on u.id=a.id
-    where a.id=actor and a.status in ('active','suspended') and a.registration_completed and u.email_confirmed_at is not null
+    where a.id=actor and a.status in ('active','suspended','banned') and a.registration_completed and u.email_confirmed_at is not null
     for share of a;
   if not found then raise exception 'recent account sign-in required' using errcode='42501'; end if;
   perform member_private.lock_activity_session(actor);

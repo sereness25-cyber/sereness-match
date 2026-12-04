@@ -50,7 +50,7 @@ begin
     when 'ban' then 'safety.penalties.ban' when 'limit' then 'safety.penalties.limit' else 'safety.penalties.notice' end);
   perform member_private.require_recent_totp(auth.uid());
   select status into member_status from public.accounts where id=p_member for update;
-  if member_status is distinct from 'active' and not (member_status='suspended' and exists(
+  if member_status is distinct from 'active' and not (member_status in ('suspended','banned') and exists(
     select 1 from member_private.safety_penalties where member_id=p_member and kind in ('suspend','ban') and revoked_at is null
   )) then raise exception 'penalty target unavailable' using errcode='42501'; end if;
   if exists(select 1 from public.admins where auth_user_id=p_member and is_active) then
@@ -63,7 +63,7 @@ begin
     values(p_member,reviewer,p_report,p_kind,p_feature,btrim(p_member_reason),btrim(p_internal_reason),p_until)
     returning id into result;
   if p_kind in ('suspend','ban') then
-    update public.accounts set status='suspended' where id=p_member;
+    update public.accounts set status=case when p_kind='ban' or status='banned' then 'banned' else 'suspended' end where id=p_member;
     delete from auth.sessions where user_id=p_member;
   end if;
   insert into public.audit_logs(admin_id,report_id,action,reason,request_key)
@@ -86,9 +86,12 @@ begin
   update member_private.safety_penalties set revoked_at=clock_timestamp(),revoked_by=reviewer
     where id=p_id and revoked_at is null returning * into item;
   if not found then raise exception 'penalty operation unavailable' using errcode='42501'; end if;
-  if item.kind in ('suspend','ban') and not exists(select 1 from member_private.safety_penalties
-    where member_id=target and kind in ('suspend','ban') and revoked_at is null) then
-    update public.accounts set status='active' where id=target and status='suspended';
+  if item.kind in ('suspend','ban') then
+    update public.accounts set status=case
+      when exists(select 1 from member_private.safety_penalties where member_id=target and kind='ban' and revoked_at is null) then 'banned'
+      when exists(select 1 from member_private.safety_penalties where member_id=target and kind='suspend' and revoked_at is null) then 'suspended'
+      else 'active' end
+      where id=target and status in ('suspended','banned');
   end if;
   insert into public.audit_logs(admin_id,report_id,action,reason,request_key)
     values(reviewer,item.related_report,'safety_penalty_revoke',btrim(p_reason),p_id);

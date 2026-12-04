@@ -201,15 +201,50 @@ export function mountReportAdmin(root:Element,key:string) {
     say(rows.length?'':'再審査の対象はありません。')
   }
 
+  function auditQueue(){
+    releaseEvidence()
+    view.innerHTML='<h2>安全対策の監査ログ</h2><button type="button" data-audit-back>通報一覧へ</button>'+
+      '<form><label>操作区分<input name="action"></label><label>実行者ID<input name="admin"></label>'+
+      '<label>開始日<input type="date" name="from"></label><label>終了日（当日を含まない）<input type="date" name="until"></label>'+
+      '<button>取得する</button></form><div data-audit-rows></div><button type="button" data-audit-more hidden>さらに表示</button>'
+    view.querySelector<HTMLButtonElement>('[data-audit-back]')!.onclick=queue
+    const form=view.querySelector('form')!
+    const output=view.querySelector('[data-audit-rows]')!
+    const more=view.querySelector<HTMLButtonElement>('[data-audit-more]')!
+    async function read(append=false,cursor?:{id:string;created_at:string}){
+      const fields=new FormData(form)
+      const from=fields.get('from')
+      const until=fields.get('until')
+      const result=await call<Record<string,string>[]>('list_safety_audit',{
+        p_action:fields.get('action')||null,p_admin:fields.get('admin')||null,
+        p_from:from?String(from)+'T00:00:00+09:00':null,p_until:until?String(until)+'T00:00:00+09:00':null,
+        p_before:cursor?.created_at??null,p_before_id:cursor?.id??null,
+      })
+      if(!output.isConnected)return
+      if(!append)output.replaceChildren()
+      for(const item of result){
+        const row=document.createElement('p')
+        row.textContent=[item.created_at,item.admin_id,item.action,item.report_id??item.request_key,item.outcome,item.reason].filter(Boolean).join(' · ')
+        output.append(row)
+      }
+      say(result.length?'':'監査ログはありません。')
+      more.hidden=result.length<50
+      const tail=result.at(-1)
+      more.onclick=()=>{if(tail)void read(true,{id:tail.id,created_at:tail.created_at}).catch(failed)}
+    }
+    form.onsubmit=event=>{event.preventDefault();void read().catch(failed)}
+  }
+
   function queue(){
     releaseEvidence()
-    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><button type="button" data-appeal-open>異議申し立て</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
+    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><button type="button" data-appeal-open>異議申し立て</button><button type="button" data-audit-open>監査ログ</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
     view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
+    view.querySelector('[data-audit-open]')?.addEventListener('click',auditQueue)
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget as HTMLFormElement)
@@ -253,6 +288,7 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector('[data-support-open]')?.addEventListener('click',()=>void inquiryQueue().catch(failed))
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
+    view.querySelector('[data-audit-open]')?.addEventListener('click',auditQueue)
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const form=event.currentTarget as HTMLFormElement

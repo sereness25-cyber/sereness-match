@@ -419,14 +419,19 @@ ok(await get(limited,'reply_to_safety_appeal',{p_appeal:appeal,p_body:'Fictional
 revised=ok(await get(reexaminer,'list_safety_appeals')).find(row=>row.id===appeal).revised_at
 ok(await get(reexaminer,'review_safety_appeal',{...firstReview,p_expected:revised,p_state:'accepted'}))
 assert.ok(ok(await get(limited,'get_my_appeal_cases')).some(item=>item.appeal_id===appeal&&item.state==='accepted'))
-assert.equal(sql('select status from public.accounts where id='+id(limited.id)),'suspended')
+assert.equal(sql('select status from public.accounts where id='+id(limited.id)),'banned')
 
 denied(await get(favoriteTarget,'get_my_safety_notices'))
 ok(await get(reportOperator,'revoke_safety_penalty',{p_id:suspension,p_reason:'Fixture temporary stop release',p_confirm:true}))
-assert.equal(sql('select status from public.accounts where id='+id(favoriteTarget.id)),'suspended')
+assert.equal(sql('select status from public.accounts where id='+id(favoriteTarget.id)),'banned')
 ok(await get(reportOperator,'revoke_safety_penalty',{p_id:ban,p_reason:'Fixture ban release',p_confirm:true}))
 assert.equal(sql('select status from public.accounts where id='+id(favoriteTarget.id)),'active')
 
+denied(await get(favoriteActor,'list_safety_audit'))
+sql("insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code='safety.audit.list'")
+const safetyAudit=ok(await get(reportOperator,'list_safety_audit',{p_action:'safety_penalty_revoke',p_admin:operatorId}))
+assert.ok(safetyAudit.some(entry=>entry.request_key===ban))
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
 const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)
 ok(await get(reportOperator,'manage_report_case',{
@@ -459,3 +464,24 @@ denied(await get(limited,'withdraw_my_account',{p_confirm:true}))
 assert.equal(sql('select status from public.accounts where id='+id(limited.id)),'withdrawn')
 assert.equal(sql('select visibility from public.profiles where user_id='+id(limited.id)),'private')
 assert.equal(sql('select count(*) from public.report_evidence where report_id='+id(profileReport)),'1')
+
+
+for(const concurrency of [1,5,10,20]){
+  const times=[]
+  const failures=[]
+  for(let batch=0;batch<3;batch++){
+    await Promise.all(Array.from({length:concurrency},async (_,index)=>{
+      const start=performance.now()
+      const call=index%2===0?'add_favorite':'remove_favorite'
+      const result=await get(support,call,{p_target:premium.id})
+      times.push(performance.now()-start)
+      if(result.error)failures.push(result.error.code)
+    }))
+  }
+  times.sort((a,b)=>a-b)
+  const percentile=p=>Math.round(times[Math.ceil(times.length*p)-1]*10)/10
+  console.log(JSON.stringify({benchmark:'favorite pair write, local HTTP',concurrency,
+    samples:times.length,median_ms:percentile(0.5),p95_ms:percentile(0.95),failures:failures.length}))
+  assert.deepEqual(failures,[])
+}
+
