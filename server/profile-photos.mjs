@@ -58,12 +58,15 @@ export function createProfilePhotoHandler({url,publishableKey,serviceKey}) {
         if(reservation.error)throw new PhotoError(403)
         const id=reservation.data.evidence
         if(reservation.data.state==='ready')return json({id},201)
-        const track=async extra=>{
-          const result=await server.rpc('photo_evidence_storage',{p_evidence:id,p_actor:user.id,...extra})
-          if(result.error)throw new PhotoError(503)
-          return result.data
+        const claim=await server.rpc('claim_photo_evidence',{p_evidence:id,p_actor:user.id})
+        if(claim.error)throw new PhotoError(503)
+        const pending=claim.data
+        if(pending.state==='ready')return json({id},201)
+        if(pending.state==='busy')throw new PhotoError(409)
+        const finish=async fields=>{
+          const result=await server.rpc('finish_photo_evidence',{p_evidence:id,p_lease:pending.lease,...fields})
+          if(result.error||result.data!==true)throw new PhotoError(503)
         }
-        const pending=await track({})
         try{
           let object=await evidenceStorage.download(pending.destination)
           if(object.error){
@@ -76,14 +79,16 @@ export function createProfilePhotoHandler({url,publishableKey,serviceKey}) {
           }
           if(object.error)throw new PhotoError(503)
           const bytes=Buffer.from(await object.data.arrayBuffer())
-          await track({p_sha:createHash('sha256').update(bytes).digest('hex'),p_bytes:bytes.length})
+          if((await sharp(bytes,{failOn:'warning',limitInputPixels:16_000_000}).metadata()).format!=='webp')
+            throw new PhotoError(415)
+          await finish({p_sha:createHash('sha256').update(bytes).digest('hex'),p_bytes:bytes.length})
           return json({id},201)
         }catch(error){
-          await track({p_failed:true}).catch(()=>{})
+          await finish({p_error:error?.status===404?'source_missing':error?.status===415?'integrity':'storage'}).catch(()=>{})
           throw error
         }
-      }
 
+      }
       const call=async (action,params={})=>{
         const reply=await server.rpc('profile_photo_action',{actor:user.id,action,...params})
         if(reply.error) throw new PhotoError(503)

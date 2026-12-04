@@ -132,6 +132,27 @@ if (migration) {
     const replay=await access(bob,reportRequest,'POST')
     assert.equal((await replay.json()).id,preserved.id)
     assert.ok((await bob.client.storage.from('report-photo-evidence').download(preserved.id+'.webp')).error)
+    const operation=randomUUID()
+    const fixtureReservation=resultRows(await bob.client.rpc('begin_photo_report',{p_photo:id,p_operation:operation}),'reserve recovery fixture')
+    const claim=resultRows(await provisioner.rpc('claim_photo_evidence',{p_evidence:fixtureReservation.evidence,p_actor:bob.id}),'claim recovery fixture')
+    assert.equal((await access(bob,'?photo='+id+'&report='+operation,'POST')).status,409)
+    assert.equal((await provisioner.storage.from('report-photo-evidence').upload(claim.destination,preserved.bytes,{
+      contentType:'image/webp',upsert:false,
+    })).error,null)
+    const badFinalize=await provisioner.rpc('finish_photo_evidence',{
+      p_evidence:fixtureReservation.evidence,p_lease:claim.lease,p_sha:'invalid',p_bytes:preserved.bytes.length,
+    })
+    assert.ok(badFinalize.error,'database rejects an invalid hash after Storage succeeded')
+    execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
+      "update member_private.report_photo_objects set lease_until=now()-interval '1 minute' where evidence_id='"+fixtureReservation.evidence+"'"],{stdio:'ignore'})
+    const recovered=await access(bob,'?photo='+id+'&report='+operation,'POST')
+    assert.equal(recovered.status,201)
+    assert.equal((await recovered.json()).id,fixtureReservation.evidence)
+    const expired=await provisioner.rpc('finish_photo_evidence',{
+      p_evidence:fixtureReservation.evidence,p_lease:claim.lease,p_error:'storage',
+    })
+    assert.equal(expired.data,false,'expired writer cannot replace the ready state')
+
   }
 
   resultRows(await bob.client.rpc('block_member',{p_target:alice.id}),'block profile owner')

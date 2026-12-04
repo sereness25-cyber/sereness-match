@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -432,6 +433,17 @@ sql("insert into public.admin_role_permissions(role_id,permission_id) select "+i
   "from public.admin_permissions where code='safety.audit.list'")
 const safetyAudit=ok(await get(reportOperator,'list_safety_audit',{p_action:'safety_penalty_revoke',p_admin:operatorId}))
 assert.ok(safetyAudit.some(entry=>entry.request_key===ban))
+denied(await get(favoriteActor,'inspect_photo_evidence_recovery'))
+sql("insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code='reports.evidence.reconcile'")
+const orphanPath=randomUUID()+'.webp'
+const orphanBytes=await sharp({create:{width:4,height:4,channels:3,background:'#bda28a'}}).webp().toBuffer()
+const orphanBucket=service.storage.from('report-photo-evidence')
+ok(await orphanBucket.upload(orphanPath,orphanBytes,{contentType:'image/webp'}))
+const findings=ok(await get(reportOperator,'inspect_photo_evidence_recovery'))
+assert.ok(findings.some(item=>item.kind==='orphan_object'&&item.object_reference===orphanPath))
+assert.deepEqual(Buffer.from(await ok(await orphanBucket.download(orphanPath)).arrayBuffer()),orphanBytes)
+
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
 const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)
 ok(await get(reportOperator,'manage_report_case',{

@@ -237,7 +237,7 @@ export function mountReportAdmin(root:Element,key:string) {
 
   function queue(){
     releaseEvidence()
-    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><button type="button" data-appeal-open>異議申し立て</button><button type="button" data-audit-open>監査ログ</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
+    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><button type="button" data-appeal-open>異議申し立て</button><button type="button" data-audit-open>監査ログ</button><button type="button" data-evidence-recovery>写真証拠の整合性を確認（検出のみ）</button><pre data-evidence-findings></pre><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
@@ -245,6 +245,12 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
     view.querySelector('[data-audit-open]')?.addEventListener('click',auditQueue)
+    view.querySelector('[data-evidence-recovery]')?.addEventListener('click',()=>{
+      const output=view.querySelector('[data-evidence-findings]')
+      void call<unknown>('inspect_photo_evidence_recovery',{}).then(result=>{
+        if(output?.isConnected)output.textContent=JSON.stringify(result,null,2)
+      }).catch(failed)
+    })
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget as HTMLFormElement)
@@ -289,6 +295,12 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
     view.querySelector('[data-audit-open]')?.addEventListener('click',auditQueue)
+    view.querySelector('[data-evidence-recovery]')?.addEventListener('click',()=>{
+      const output=view.querySelector('[data-evidence-findings]')
+      void call<unknown>('inspect_photo_evidence_recovery',{}).then(result=>{
+        if(output?.isConnected)output.textContent=JSON.stringify(result,null,2)
+      }).catch(failed)
+    })
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const form=event.currentTarget as HTMLFormElement
