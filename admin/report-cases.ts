@@ -235,9 +235,60 @@ export function mountReportAdmin(root:Element,key:string) {
     form.onsubmit=event=>{event.preventDefault();void read().catch(failed)}
   }
 
+  function signalQueue(){
+    releaseEvidence()
+    view.innerHTML='<h2>不正利用シグナル</h2><button type="button" data-signal-back>通報一覧へ</button>'+
+      '<form data-signal-filter><label>種別<input name="rule"></label><label>状態<select name="state">'+
+      '<option value="">すべて</option><option value="pending">未確認</option><option value="reviewing">確認中</option>'+
+      '<option value="awaiting_details">追加確認待ち</option><option value="resolved">対応済み</option>'+
+      '<option value="false_positive">誤検知</option><option value="dismissed">対応不要</option></select></label>'+
+      '<label>開始日<input type="date" name="since"></label><button>取得する</button></form>'+
+      '<div data-signal-list></div><button type="button" data-signal-more hidden>さらに表示</button>'
+    view.querySelector<HTMLButtonElement>('[data-signal-back]')!.onclick=queue
+    const form=view.querySelector<HTMLFormElement>('[data-signal-filter]')!
+    const results=view.querySelector('[data-signal-list]')!
+    const more=view.querySelector<HTMLButtonElement>('[data-signal-more]')!
+    type Signal={id:string;rule_code:string;state:string;hit_count:number;user_id:string;revision:string;detected_at:string;reviewer_id:string|null}
+    function card(item:Signal){
+      const element=document.createElement('article')
+      element.innerHTML='<h3>'+esc(item.rule_code)+' · '+esc(item.state)+'</h3><p>'+
+        esc(item.user_id)+' · '+esc(item.detected_at)+' · '+esc(item.hit_count)+'</p>'+
+        '<form><label>操作<select name="action"><option value="assign">担当設定・解除</option>'+
+        '<option value="review">状態変更</option></select></label><label>担当者ID<input name="reviewer" value="'+esc(item.reviewer_id)+'"></label>'+
+        '<label>次の状態<select name="state"><option value="reviewing">確認中</option><option value="awaiting_details">追加確認待ち</option>'+
+        '<option value="resolved">対応済み</option><option value="false_positive">誤検知</option><option value="dismissed">対応不要</option></select></label>'+
+        '<label>関連通報ID（任意）<input name="report"></label><label>監査理由<input name="reason" maxlength="350" required></label><button>反映</button></form>'
+      const edit=element.querySelector('form')!
+      edit.onsubmit=event=>{
+        event.preventDefault()
+        const button=edit.querySelector('button')!
+        if(button.disabled)return
+        button.disabled=true
+        const data=new FormData(edit)
+        void call('manage_signal_review',{p_id:item.id,p_expected:item.revision,p_action:data.get('action'),
+          p_reason:data.get('reason'),p_reviewer:data.get('reviewer')||null,p_state:data.get('state'),
+          p_report:data.get('report')||null}).then(()=>read()).catch(failed).finally(()=>{button.disabled=false})
+      }
+      return element
+    }
+    async function read(after?:Signal){
+      const data=new FormData(form)
+      const since=data.get('since')
+      const rows=await call<Signal[]>('list_signal_reviews',{p_rule:data.get('rule')||null,p_state:data.get('state')||null,
+        p_since:since?String(since)+'T00:00:00+09:00':null,p_before:after?.detected_at??null,p_cursor:after?.id??null})
+      if(!results.isConnected)return
+      if(!after)results.replaceChildren()
+      results.append(...rows.map(card))
+      more.hidden=rows.length<50
+      more.onclick=()=>{const tail=rows.at(-1);if(tail)void read(tail).catch(failed)}
+      say(rows.length?'':'該当するシグナルはありません。')
+    }
+    form.onsubmit=event=>{event.preventDefault();void read().catch(failed)}
+  }
+
   function queue(){
     releaseEvidence()
-    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><button type="button" data-appeal-open>異議申し立て</button><button type="button" data-audit-open>監査ログ</button><button type="button" data-evidence-recovery>写真証拠の整合性を確認（検出のみ）</button><pre data-evidence-findings></pre><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
+    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><button type="button" data-support-open>お問い合わせ管理</button><button type="button" data-penalty-open>利用制限・処分</button><button type="button" data-appeal-open>異議申し立て</button><button type="button" data-audit-open>監査ログ</button><button type="button" data-signal-open>不正利用シグナル</button><button type="button" data-evidence-recovery>写真証拠の整合性を確認（検出のみ）</button><pre data-evidence-findings></pre><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
     view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
@@ -245,6 +296,7 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
     view.querySelector('[data-audit-open]')?.addEventListener('click',auditQueue)
+    view.querySelector('[data-signal-open]')?.addEventListener('click',signalQueue)
     view.querySelector('[data-evidence-recovery]')?.addEventListener('click',()=>{
       const output=view.querySelector('[data-evidence-findings]')
       void call<unknown>('inspect_photo_evidence_recovery',{}).then(result=>{
@@ -295,6 +347,7 @@ export function mountReportAdmin(root:Element,key:string) {
     view.querySelector('[data-penalty-open]')?.addEventListener('click',penalties)
     view.querySelector('[data-appeal-open]')?.addEventListener('click',()=>void appealQueue().catch(failed))
     view.querySelector('[data-audit-open]')?.addEventListener('click',auditQueue)
+    view.querySelector('[data-signal-open]')?.addEventListener('click',signalQueue)
     view.querySelector('[data-evidence-recovery]')?.addEventListener('click',()=>{
       const output=view.querySelector('[data-evidence-findings]')
       void call<unknown>('inspect_photo_evidence_recovery',{}).then(result=>{

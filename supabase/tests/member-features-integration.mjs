@@ -444,6 +444,29 @@ const findings=ok(await get(reportOperator,'inspect_photo_evidence_recovery'))
 assert.ok(findings.some(item=>item.kind==='orphan_object'&&item.object_reference===orphanPath))
 assert.deepEqual(Buffer.from(await ok(await orphanBucket.download(orphanPath)).arrayBuffer()),orphanBytes)
 
+sql("update member_private.safety_signal_rules set threshold=2 where code in ('search_volume','profile_detail_volume')")
+for(let i=0;i<4;i++){
+  ok(await get(support,'discover_members'))
+  ok(await view(support,premium))
+}
+assert.equal(sql("select count(*) from member_private.safety_signals where user_id="+id(support.id)+
+  " and rule_code in ('search_volume','profile_detail_volume')"),'2')
+denied(await get(support,'list_signal_reviews'))
+sql("insert into public.admin_role_permissions(role_id,permission_id) select "+id(reportRole)+",id "+
+  "from public.admin_permissions where code in ('safety.signals.list','safety.signals.assign','safety.signals.review')")
+const signal=ok(await get(reportOperator,'list_signal_reviews',{p_rule:'search_volume',p_state:'pending'})).find(item=>item.user_id===support.id)
+assert.ok(signal)
+const assignmentParams={p_id:signal.id,p_expected:signal.revision,p_action:'assign',p_reason:'Fictional triage',p_reviewer:operatorId}
+const assignmentRace=await Promise.all([get(reportOperator,'manage_signal_review',assignmentParams),
+  get(reportOperator,'manage_signal_review',assignmentParams)])
+assert.equal(assignmentRace.filter(item=>!item.error).length,1)
+assert.equal(assignmentRace.find(item=>item.error)?.error.code,'40001')
+let signalRevision=ok(await get(reportOperator,'list_signal_reviews',{p_rule:'search_volume'})).find(item=>item.id===signal.id).revision
+ok(await get(reportOperator,'manage_signal_review',{p_id:signal.id,p_expected:signalRevision,p_action:'review',p_reason:'Fictional review',p_state:'reviewing'}))
+signalRevision=ok(await get(reportOperator,'list_signal_reviews',{p_rule:'search_volume'})).find(item=>item.id===signal.id).revision
+ok(await get(reportOperator,'manage_signal_review',{p_id:signal.id,p_expected:signalRevision,p_action:'review',p_reason:'Fictional false positive',p_state:'false_positive'}))
+assert.equal(sql("select count(*) from public.audit_logs where request_key="+id(signal.id)+" and action like 'safety_signal_%'"),'3')
+
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
 const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)
 ok(await get(reportOperator,'manage_report_case',{
