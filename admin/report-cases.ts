@@ -40,10 +40,61 @@ export function mountReportAdmin(root:Element,key:string) {
     next.onclick=()=>{if(tail){query.p_before=tail.created_at;query.p_before_id=tail.id;void list(true).catch(failed)}}
   }
   const failed=()=>say('操作できませんでした。権限または最新の状態をご確認ください。')
+  function authenticator(){
+    view.innerHTML='<h2>認証アプリ</h2><button type="button" data-mfa-enroll>認証アプリを登録</button>'+
+      '<button type="button" data-case-queue>通報一覧へ</button><div data-mfa-qr></div>'+
+      '<form><label>認証コード<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>'+
+      '<button>認証する</button></form>'
+    const qr=view.querySelector('[data-mfa-qr]')!
+    const form=view.querySelector('form')!
+    const enroll=view.querySelector<HTMLButtonElement>('[data-mfa-enroll]')!
+    let factor:string|undefined
+    const sync=async()=>{
+      const {data,error}=await client.auth.mfa.listFactors()
+      if(error||!form.isConnected)return
+      factor=data.totp.find(item=>item.status==='verified')?.id
+      enroll.hidden=Boolean(factor)
+      say(factor?'認証アプリが登録済みです。証拠取得には直近の認証コード確認が必要です。':'認証アプリを登録してください。')
+    }
+    void sync().catch(failed)
+    enroll.onclick=()=>{
+      enroll.disabled=true
+      void client.auth.mfa.enroll({factorType:'totp'}).then(({data,error})=>{
+        if(error||!data){failed();return}
+        if(!qr.isConnected)return
+        factor=data.id
+        const image=document.createElement('img')
+        image.alt='認証アプリ登録用QRコード'
+        const source=data.totp.qr_code
+        if(!source.startsWith('data:image/svg+xml')){failed();return}
+        image.src=source
+        qr.replaceChildren(image)
+        say('認証アプリでQRコードを読み取り、表示されたコードを入力してください。')
+      }).catch(failed).finally(()=>{enroll.disabled=false})
+    }
+    form.onsubmit=event=>{
+      event.preventDefault()
+      const button=form.querySelector('button')!
+      if(!factor||button.disabled)return
+      button.disabled=true
+      const code=String(new FormData(form).get('code')??'')
+      void client.auth.mfa.challengeAndVerify({factorId:factor,code}).then(({error})=>{
+        if(!form.isConnected)return
+        form.reset()
+        if(error){say('認証コードを確認できませんでした。');return}
+        qr.replaceChildren()
+        queue()
+        say('認証アプリでの確認が完了しました。')
+      }).catch(failed).finally(()=>{button.disabled=false})
+    }
+    view.querySelector<HTMLButtonElement>('[data-case-queue]')!.onclick=queue
+  }
+
   function queue(){
-    view.innerHTML='<form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
+    view.innerHTML='<button type="button" data-case-mfa>認証アプリを設定・再確認</button><form data-case-filter><label>状態<input name="state"></label><label>対象種別<input name="type"></label>'+
       '<label>担当者ID<input name="assignee"></label><button>絞り込む</button></form>'+
       '<div data-case-rows></div><button type="button" data-case-next hidden>さらに表示</button>'
+    view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const fields=new FormData(event.currentTarget as HTMLFormElement)
@@ -64,6 +115,7 @@ export function mountReportAdmin(root:Element,key:string) {
       '<option value="dismissed">対応不要</option></select></label>'+
       '<label>操作理由<input name="reason" required maxlength="350"></label><button>実行</button></form><pre></pre>'
     view.querySelector<HTMLButtonElement>('[data-case-home]')!.onclick=queue
+    view.querySelector<HTMLButtonElement>('[data-case-mfa]')?.addEventListener('click',authenticator)
     view.querySelector('form')!.onsubmit=event=>{
       event.preventDefault()
       const form=event.currentTarget as HTMLFormElement

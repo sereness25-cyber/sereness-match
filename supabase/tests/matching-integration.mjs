@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
+import { enrollFixtureTotp } from './fixture-totp.mjs'
 
 const { LOCAL_API_URL: api, LOCAL_DB_URL: db, LOCAL_PUBLISHABLE_KEY: key, LOCAL_SERVICE_KEY: service } = process.env
 assert.equal(new URL(api).origin,'http://127.0.0.1:54321')
@@ -27,7 +28,10 @@ for(const handle of ['alice','bob','premium','support','young','stopped','outsid
 const psql=(args,detail)=>execFileSync('psql',[db,'-v','ON_ERROR_STOP=1',...args],{
   encoding:'utf8',stdio:detail?['ignore','pipe','inherit']:'inherit',
 })
-for(const path of ['matching-fixtures.sql','matching-rls.sql']) psql(['-f',fileURLToPath(new URL(path,import.meta.url))])
+const securedEvidence=psql(['-At','-c',"select to_regprocedure('member_private.require_recent_totp(uuid)') is not null"],true).trim()==='t'
+const evidenceClaims=securedEvidence?await enrollFixtureTotp(users.reviewer.client):null
+const mfaArgs=evidenceClaims?['-v','reviewer_claims='+JSON.stringify(evidenceClaims)]:[]
+for(const path of ['matching-fixtures.sql','matching-rls.sql']) psql([...mfaArgs,'-f',fileURLToPath(new URL(path,import.meta.url))])
 const query=sql=>psql(['-At','-c',sql],true).trim()
 const uuid=value=>{
   assert.match(value,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)

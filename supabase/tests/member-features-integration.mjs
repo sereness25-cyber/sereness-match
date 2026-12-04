@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createClient } from '@supabase/supabase-js'
+import { enrollFixtureTotp } from './fixture-totp.mjs'
 
 const { LOCAL_API_URL: url, LOCAL_DB_URL: db, LOCAL_PUBLISHABLE_KEY: key, LOCAL_SERVICE_KEY: serviceKey } = process.env
 assert.equal(new URL(url).origin, 'http://127.0.0.1:54321')
@@ -323,6 +324,8 @@ const assignment=await Promise.all([get(reportOperator,'manage_report_case',assi
 assert.equal(assignment.filter(item=>!item.error).length,1)
 assert.equal(assignment.find(item=>item.error)?.error.code,'40001')
 const assignedAt=assignment.find(item=>!item.error).data
+denied(await get(reportOperator,'read_report_evidence',{p_report:profileReport,p_reason:'Fixture without MFA'}))
+await enrollFixtureTotp(reportOperator.client)
 const evidence=ok(await get(reportOperator,'read_report_evidence',{p_report:profileReport,p_reason:'Fixture after assignment'}))
 assert.equal(evidence.length,1)
 assert.equal(evidence[0].snapshot.nickname,'Fictional')
