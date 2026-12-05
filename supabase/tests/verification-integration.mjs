@@ -283,6 +283,8 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   await result(send(removalActor,'mfa-remove',{intent:removalIntent,factor:enrolled.id}),200,'remove authenticator using Auth')
   assert.equal(sql('select count(*) from auth.sessions where user_id='+quote(reviewer.id)),'0')
   assert.equal(sql('select count(*) from member_private.admin_mfa_removals where id='+quote(removalIntent)+' and completed_at is not null'),'1')
+  assert.equal(sql("select count(*) from public.audit_logs where request_key="+quote(removalIntent)+
+    " and action in ('safety_mfa_removal_requested','safety_mfa_removed')"),'2')
   await result(send(removalActor,'queue'),401,'removed factor session revoked')
   const relogin=ok(await reviewer.client.auth.signInWithPassword({email:reviewer.email,password:reviewer.password}),'fresh password session')
   await result(send({...reviewer,token:relogin.session.access_token},'queue'),403,'administration blocked until reenrollment')

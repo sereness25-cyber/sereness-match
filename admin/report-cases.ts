@@ -52,6 +52,7 @@ export function mountReportAdmin(root:Element,key:string) {
     const enroll=view.querySelector<HTMLButtonElement>('[data-mfa-enroll]')!
     const remove=view.querySelector<HTMLButtonElement>('[data-mfa-remove]')!
     let factor:string|undefined
+    let pendingRemoval:{factor:string;intent:string;token:string}|undefined
     const sync=async()=>{
       const {data,error}=await client.auth.mfa.listFactors()
       if(error||!form.isConnected)return
@@ -62,24 +63,34 @@ export function mountReportAdmin(root:Element,key:string) {
     }
     void sync().catch(failed)
     remove.onclick=async()=>{
-      if(!factor||remove.disabled||!window.confirm('認証アプリを解除すると全端末からログアウトします。管理操作には再登録が必要です。解除しますか？'))return
+      if(!factor||remove.disabled)return
+      if(!pendingRemoval&&!window.confirm('認証アプリを解除すると全端末からログアウトします。管理操作には再登録が必要です。解除しますか？'))return
       remove.disabled=true
-      const target=factor
       try {
-        const intent=await call<string>('begin_admin_mfa_removal',{p_factor:target})
-        const code=window.prompt('解除する認証アプリのコードを入力してください。')
-        if(!code||!/^\d{6}$/.test(code)||!remove.isConnected)return
-        const verified=await client.auth.mfa.challengeAndVerify({factorId:target,code})
-        if(verified.error||!remove.isConnected)throw new Error('authorization unavailable')
+        if(!pendingRemoval){
+          const target=factor
+          const intent=await call<string>('begin_admin_mfa_removal',{p_factor:target})
+          const code=window.prompt('解除する認証アプリのコードを入力してください。')
+          if(!code||!/^\d{6}$/.test(code)||!remove.isConnected)return
+          const verified=await client.auth.mfa.challengeAndVerify({factorId:target,code})
+          if(verified.error||!remove.isConnected)throw new Error('authorization unavailable')
+          pendingRemoval={factor:target,intent,token:verified.data.access_token}
+        }
+        const {token,...request}=pendingRemoval
         const response=await fetch('/api/verification/mfa-remove',{
           method:'POST',signal:stop.signal,
-          headers:{Authorization:'Bearer '+verified.data.access_token,'Content-Type':'application/json'},
-          body:JSON.stringify({factor:target,intent}),
+          headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+          body:JSON.stringify(request),
         })
+        if(response.status===401||response.status===403)pendingRemoval=undefined
         if(!response.ok)throw new Error('removal unavailable')
+        pendingRemoval=undefined
         await client.auth.signOut({scope:'local'})
         renderLogin('認証アプリを解除しました。再度ログインして認証アプリを登録してください。')
-      }catch{failed()}finally{remove.disabled=false}
+      }catch{
+        if(pendingRemoval)say('解除結果を確認できませんでした。同じ操作を再試行できます。')
+        else failed()
+      }finally{remove.disabled=false}
     }
     enroll.onclick=()=>{
       enroll.disabled=true
@@ -509,16 +520,16 @@ export function mountReportAdmin(root:Element,key:string) {
     releaseEvidence()
     say(message)
     view.innerHTML='<form><label>メール<input name="email" type="email" required></label>'+
-    '<label>パスワード<input name="password" type="password" required></label><button>ログイン</button></form>'
-  view.querySelector('form')!.onsubmit=event=>{
-    event.preventDefault()
-    const form=event.currentTarget as HTMLFormElement
-    const button=form.querySelector('button')!
-    if(button.disabled)return
-    button.disabled=true
-    const fields=new FormData(form)
-    void client.auth.signInWithPassword({email:String(fields.get('email')),password:String(fields.get('password'))})
-      .then(({error})=>{if(stop.signal.aborted)return;if(error)failed();else queue()}).finally(()=>{button.disabled=false})
+      '<label>パスワード<input name="password" type="password" required></label><button>ログイン</button></form>'
+    view.querySelector('form')!.onsubmit=event=>{
+      event.preventDefault()
+      const form=event.currentTarget as HTMLFormElement
+      const button=form.querySelector('button')!
+      if(button.disabled)return
+      button.disabled=true
+      const fields=new FormData(form)
+      void client.auth.signInWithPassword({email:String(fields.get('email')),password:String(fields.get('password'))})
+        .then(({error})=>{if(stop.signal.aborted)return;if(error)failed();else queue()}).finally(()=>{button.disabled=false})
     }
   }
   renderLogin()
