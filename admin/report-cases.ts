@@ -166,7 +166,8 @@ export function mountReportAdmin(root:Element,key:string) {
         let state:string
         if(['status','cancel','complete'].includes(action)){
           if(action==='cancel'&&!window.confirm('復旧申請を取り消しますか？'))return
-          state=await call('admin_mfa_recovery_status',args)
+          const recoveryToken=await call<string>('issue_admin_mfa_recovery_session',{p_request:request})
+          state=await call('admin_mfa_recovery_status',{...args,p_recovery_token:recoveryToken})
         }else{
           if(!window.confirm('指定した申請の操作を確定しますか？'))return
           const intent=await call<string>('begin_admin_mfa_recovery_step',args)
