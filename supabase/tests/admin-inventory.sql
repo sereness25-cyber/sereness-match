@@ -13,7 +13,8 @@ select jsonb_build_object(
    select n.nspname as schema,c.relname as name,c.relkind,c.relrowsecurity,c.relforcerowsecurity,c.relacl::text as acl,
     (select jsonb_object_agg(op,jsonb_build_object('anon',has_table_privilege('anon',c.oid,op),
       'authenticated',has_table_privilege('authenticated',c.oid,op),
-      'authenticated_columns',has_any_column_privilege('authenticated',c.oid,op)))
+      'authenticated_columns',case when op in ('SELECT','INSERT','UPDATE')
+        then has_any_column_privilege('authenticated',c.oid,op) else null end))
      from unnest(array['SELECT','INSERT','UPDATE','DELETE']) op) as operations
    from pg_class c join pg_namespace n on n.oid=c.relnamespace
    where n.nspname in ('public','member_private') and c.relkind in ('r','p','v','m')

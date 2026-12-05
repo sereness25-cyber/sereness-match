@@ -65,22 +65,32 @@ const retired={
 const sensitive=/^(admin_|.*verification|.*report|.*evidence|.*safety|.*attachment|.*inquir|.*signal|.*orphan)/
 const protectedHttp=/:(?:POST):\/api\/verification\/(?!submit$|status$|attachment-upload$)/
 const stages={write:'A1-①-b',boundary:'A1-①-c',browser:'A1-①-d',regression:'A1-①-e'}
-function generate(inventory){
+const verifiedReads=new Set(['list_report_cases','list_safety_signals','list_signal_reviews','list_safety_appeals',
+  'list_safety_audit','list_support_inquiries','list_safety_orphans'])
+const history={commit:'05aea20b2fee5f820fb23128acfe8fbee2ec787b',file:'supabase/tests/admin-mfa-recovery-integration.mjs',
+  url:'https://github.com/sereness25-cyber/sereness-match/actions/runs/47521590569/job/145678937696'}
+function generate(inventory,catalog){
   const routes=Object.keys(inventory.http).filter(id=>protectedHttp.test(id)||id.endsWith('?evidence-read')).sort()
-  const candidates=Object.keys(inventory.functions).filter(id=>id.startsWith('public.')&&sensitive.test(id.split('.')[1])).sort()
+  const candidates=catalog
+    ? catalog.functions.filter(row=>row.schema==='public'&&sensitive.test(row.name))
+      .map(row=>row.schema+'.'+row.name+'('+row.arguments+')').sort()
+    : Object.keys(inventory.functions).filter(id=>id.startsWith('public.')&&sensitive.test(id.split('.')[1])).sort()
   const cases=[]
   for(const route of [...routes,...candidates]){
     for(const state of ['normal',...denyStates]){
-      const expected=state==='normal'?'authorized_control':'requires_route_classification'
+      const mapped=verifiedReads.has(route.replace(/^public\./,'').split('(')[0])&&state!=='retry_pending'
+      const expected=state==='normal'?'authorized_control':mapped?'no_data':'requires_route_classification'
       cases.push({id:route+'@'+state,route,state,identity:'authorized',expected,
-        implementation:'unmapped',execution:'evidence_unmapped',acceptance:'unassessed',stage:stages.boundary})
+        implementation:mapped?'implemented':'unmapped',execution:mapped?'previous_commit_pass':'evidence_unmapped',
+        evidence:mapped?history:null,acceptance:'unassessed',stage:stages.boundary})
     }
   }
   for(const action of ['request','recovery_navigation','direct_url','other_tab','reload','stale_view','back','revoked','restored','cache'])
     cases.push({id:'browser:'+action,route:null,state:'normal',identity:'authorized',expected:'requires_scenario_review',
       implementation:'unmapped',execution:'evidence_unmapped',acceptance:'unassessed',stage:stages.browser})
   return {states,identities,tokenConditions,candidateRoutes:[...routes,...candidates],cases,
-    totals:{candidateCases:cases.length,notClassified:cases.length}}
+    totals:{candidateCases:cases.length,unmappedCases:cases.filter(item=>item.execution==='evidence_unmapped').length,
+      previousCommitCases:cases.filter(item=>item.execution==='previous_commit_pass').length}}
 }
 
 function compareCatalog(inventory,catalog){
@@ -92,13 +102,31 @@ function compareCatalog(inventory,catalog){
     }
   }
   for(const bucket of catalog.buckets??[])if(!inventory.buckets[bucket.id])missing.push('bucket:'+bucket.id)
+  for(const policy of catalog.policies??[]){
+    const id=[policy.schemaname,policy.tablename,policy.policyname].join('.')
+    if(!inventory.policies[id])missing.push('policy:'+id)
+  }
   assert.deepEqual(missing,[],'live catalog objects without a migration source')
+  const stateCheck=catalog.recovery_constraints.find(check=>check.includes('state = ANY'))
+  assert.ok(stateCheck,'live recovery state check')
+  assert.deepEqual(sorted([...stateCheck.matchAll(/'([a-z_]+)'::text/g)].map(m=>m[1])),
+    sorted(states.filter(state=>state!=='normal'&&state!=='expired')),'live recovery states drift')
+}
+
+function validateMatrix(value,expected){
+  assert.equal(new Set(value.cases.map(item=>item.id)).size,value.cases.length,'duplicate case ID')
+  assert.deepEqual(value,expected,'case or total drift')
 }
 
 const inventory=source()
 const matrix=generate(inventory)
 assert.deepEqual(generate(source()),matrix,'reproducible case generation')
-assert.equal(new Set(matrix.cases.map(item=>item.id)).size,matrix.cases.length)
+validateMatrix(matrix,generate(inventory))
+const altered=structuredClone(matrix)
+altered.cases.push(altered.cases[0])
+assert.throws(()=>validateMatrix(altered,matrix),/duplicate case ID/)
+assert.throws(()=>validateMatrix({...matrix,cases:matrix.cases.slice(1)},matrix),/case or total drift/)
+assert.throws(()=>validateMatrix({...matrix,totals:{candidateCases:0}},matrix),/case or total drift/)
 const lock='supabase/tests/admin-inventory-source.json'
 if(process.argv.includes('--write-source'))writeFileSync(root+lock,json(inventory))
 assert.deepEqual(inventory,JSON.parse(read(lock)),'source inventory drift; classify changes before refreshing the snapshot')
@@ -121,6 +149,9 @@ if(process.env.LOCAL_DB_URL){
   assert.deepEqual(query(catalogSql),catalog,'catalog stable after negative fixture rollback')
   const result=root+'admin-inventory-results/'
   mkdirSync(result,{recursive:true})
-  for(const [name,data] of Object.entries({inventory,catalog,matrix}))writeFileSync(result+name+'.json',json(data))
+  const liveMatrix=generate(inventory,catalog)
+  assert.equal(new Set(liveMatrix.cases.map(item=>item.id)).size,liveMatrix.cases.length)
+  assert.deepEqual(generate(inventory,query(catalogSql)),liveMatrix,'live case generation is reproducible')
+  for(const [name,data] of Object.entries({inventory,catalog,matrix:liveMatrix}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')
