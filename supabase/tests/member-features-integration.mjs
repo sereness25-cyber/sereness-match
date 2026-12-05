@@ -610,7 +610,8 @@ assert.equal(sql("select count(*) from public.audit_logs where action='safety_at
 
 const blockedAttachmentIntent=ok(await get(attachmentAdmin,'begin_attachment_read',{p_id:attachedId}))
 const reportBeforeRecovery=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)
-const noticesBeforeRecovery=ok(await get(favoriteTarget,'get_my_safety_notices'))
+const penaltyRows=()=>sql('select count(*) from member_private.safety_penalties where member_id='+id(favoriteTarget.id))
+const noticesBeforeRecovery=penaltyRows()
 const assignmentArgs={p_id:profileReport,p_action:'assign',p_expected:reportBeforeRecovery.updated_at,
   p_reason:'Fixture recovery boundary',p_assignee:operatorId}
 sql('insert into member_private.admin_mfa_recovery_gate values(true)')
@@ -619,7 +620,7 @@ try {
   denied(await get(attachmentAdmin,'manage_report_case',assignmentArgs))
   denied(await get(attachmentAdmin,'issue_safety_penalty',{...penaltyBase,p_kind:'warning'}))
   assert.deepEqual(ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport),reportBeforeRecovery)
-  assert.deepEqual(ok(await get(favoriteTarget,'get_my_safety_notices')),noticesBeforeRecovery)
+  assert.equal(penaltyRows(),noticesBeforeRecovery)
   const deniedImage=await useAttachment(attachmentAdmin,'attachment-read',{id:attachedId},{intent:blockedAttachmentIntent})
   assert.equal(deniedImage.status,403)
   assert.match(deniedImage.headers.get('content-type'),/^application\/json/)
@@ -633,6 +634,7 @@ try {
     {p_request:request,p_action:'cancel',p_recovery_token:receipt})),'cancelled')
   ok(await get(attachmentAdmin,'manage_report_case',assignmentArgs))
   ok(await get(attachmentAdmin,'issue_safety_penalty',{...penaltyBase,p_kind:'warning'}))
+  assert.equal(Number(penaltyRows()),Number(noticesBeforeRecovery)+1)
   console.log('A1-01 attachment: authorized bytes, recovery denial, unused intent and intact member access')
   console.log('A1-01 mutations: report assignment and warning denied without data changes; same admin permitted after cancellation')
 } finally {
