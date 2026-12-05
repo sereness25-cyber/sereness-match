@@ -142,6 +142,10 @@ if(process.env.LOCAL_DB_URL){
     {input:sql,encoding:'utf8'}))
   const catalogSql=read('supabase/tests/admin-inventory.sql')
   const catalog=query(catalogSql)
+  const apiConfig=read('supabase/config.toml').match(/^\[api\]\n([\s\S]*?)(?:^\[|(?![\s\S]))/m)
+  assert.ok(apiConfig,'local API configuration')
+  const exposedSchemas=JSON.parse(apiConfig[1].match(/^schemas\s*=\s*(\[[^\n]+\])/m)[1])
+  assert.deepEqual(exposedSchemas,['public'],'review changes to configured API schemas')
   compareCatalog(inventory,catalog)
   const extra=query('begin; create function public.a1_unknown_fixture() returns integer language sql as $$ select 1 $$;\n'+
     catalogSql+'\nrollback;')
@@ -152,6 +156,6 @@ if(process.env.LOCAL_DB_URL){
   const liveMatrix=generate(inventory,catalog)
   assert.equal(new Set(liveMatrix.cases.map(item=>item.id)).size,liveMatrix.cases.length)
   assert.deepEqual(generate(inventory,query(catalogSql)),liveMatrix,'live case generation is reproducible')
-  for(const [name,data] of Object.entries({inventory,catalog,matrix:liveMatrix}))writeFileSync(result+name+'.json',json(data))
+  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:liveMatrix}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')

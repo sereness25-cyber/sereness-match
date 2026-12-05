@@ -1,4 +1,8 @@
 select jsonb_build_object(
+ 'schemas',(select jsonb_agg(jsonb_build_object('name',nspname,'acl',nspacl::text,
+   'anon_usage',has_schema_privilege('anon',oid,'USAGE'),
+   'authenticated_usage',has_schema_privilege('authenticated',oid,'USAGE')) order by nspname)
+   from pg_namespace where nspname in ('public','member_private','storage')),
  'functions',(select jsonb_agg(to_jsonb(f) order by f.schema,f.name,f.arguments) from (
    select n.nspname as schema,p.proname as name,pg_get_function_identity_arguments(p.oid) as arguments,
      p.prosecdef as definer,p.proconfig as settings,p.proacl::text as acl,
@@ -11,6 +15,8 @@ select jsonb_build_object(
  ) f),
  'relations',(select jsonb_agg(to_jsonb(t) order by t.schema,t.name) from (
    select n.nspname as schema,c.relname as name,c.relkind,c.relrowsecurity,c.relforcerowsecurity,c.relacl::text as acl,
+    (select jsonb_agg(jsonb_build_object('name',a.attname,'acl',a.attacl::text)
+      order by a.attnum) from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped) as columns,
     (select jsonb_object_agg(op,jsonb_build_object('anon',has_table_privilege('anon',c.oid,op),
       'authenticated',has_table_privilege('authenticated',c.oid,op),
       'authenticated_columns',case when op in ('SELECT','INSERT','UPDATE')
