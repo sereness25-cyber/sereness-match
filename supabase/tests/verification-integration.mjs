@@ -266,4 +266,29 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   assert.equal((await oldClient.rpc('check_verification_view',check)).error?.code,'42501',
     'old elevated JWT cannot authorize document access after direct MFA removal')
 
+  const enrolled=ok(await reviewer.client.auth.mfa.enroll({factorType:'totp'}),'reenroll before managed removal')
+  const firstCode=totpCode(enrolled.totp.secret)
+  ok(await reviewer.client.auth.mfa.challengeAndVerify({factorId:enrolled.id,code:firstCode}),'prove the new factor')
+  const removalIntent=ok(await reviewer.client.rpc('begin_admin_mfa_removal',{p_factor:enrolled.id}),'factor removal challenge')
+  const staleToken=ok(await reviewer.client.auth.getSession()).session.access_token
+  await result(send({...reviewer,token:staleToken},'mfa-remove',{intent:removalIntent,factor:enrolled.id}),403,'stale TOTP cannot remove factor')
+  let code=totpCode(enrolled.totp.secret)
+  while(code===firstCode){
+    await delay(500)
+    code=totpCode(enrolled.totp.secret)
+  }
+  const removalSession=ok(await reviewer.client.auth.mfa.challengeAndVerify({factorId:enrolled.id,code}),'authorize factor removal')
+  const removalActor={...reviewer,token:removalSession.access_token}
+  await result(send(removalActor,'mfa-remove',{intent:removalIntent,factor:factor.id}),403,'removal tied to the verified factor')
+  await result(send(removalActor,'mfa-remove',{intent:removalIntent,factor:enrolled.id}),200,'remove authenticator using Auth')
+  assert.equal(sql('select count(*) from auth.sessions where user_id='+quote(reviewer.id)),'0')
+  assert.equal(sql('select count(*) from member_private.admin_mfa_removals where id='+quote(removalIntent)+' and completed_at is not null'),'1')
+  await result(send(removalActor,'queue'),401,'removed factor session revoked')
+  const relogin=ok(await reviewer.client.auth.signInWithPassword({email:reviewer.email,password:reviewer.password}),'fresh password session')
+  await result(send({...reviewer,token:relogin.session.access_token},'queue'),403,'administration blocked until reenrollment')
+  const replacementFactor=ok(await reviewer.client.auth.mfa.enroll({factorType:'totp'}),'enroll replacement after removal')
+  const afterRemoval=ok(await reviewer.client.auth.mfa.challengeAndVerify({
+    factorId:replacementFactor.id,code:totpCode(replacementFactor.totp.secret),
+  }),'verify replacement after removal')
+  await result(send({...reviewer,token:afterRemoval.access_token},'queue'),200,'administration restored after renewed MFA')
 }

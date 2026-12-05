@@ -11,7 +11,7 @@ const { Request, Response } = globalThis
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const formats = new Map([['image/jpeg', 'jpeg'], ['image/png', 'png']])
 const actions = new Set(['list', 'assign', 'sign', 'decide', 'resubmit', 'delete', 'audit'])
-const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view','attachment-upload','attachment-read','orphan-recover'])
+const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view','attachment-upload','attachment-read','orphan-recover','mfa-remove'])
 class RequestError extends Error {
   constructor(status) {
     super('verification request rejected')
@@ -212,6 +212,27 @@ export function createVerificationHandler({
       }
       if (!data || typeof data !== 'object' || Array.isArray(data) ||
           (action === 'assign' && !uuid.test(data.admin ?? ''))) throw new RequestError(400)
+
+      if (action === 'mfa-remove') {
+        const {factor,intent}=data
+        if (!uuid.test(factor ?? '') || !uuid.test(intent ?? '')) throw new RequestError(400)
+        const allowed=await userApi.rpc('authorize_admin_mfa_removal',{p_factor:factor,p_intent:intent})
+        if (allowed.data===true) {
+          try {
+            await fetch(new URL('/auth/v1/factors/'+factor,url),{
+              method:'DELETE',headers:{apikey:publishableKey,Authorization:'Bearer '+bearer[1]},
+              signal:AbortSignal.timeout(10000),
+            })
+          } catch { /* Completion checks the actual Auth state after an ambiguous failure. */ }
+        }
+        const done=await server.rpc('complete_admin_mfa_removal',{p_actor:user.id,p_intent:intent})
+        if (done.error || done.data!==true) throw new RequestError(allowed.data===true?503:403)
+        return result({removed:true})
+      }
+      if (workspaceOnly && ['queue','reviewers','detail','view','assign','unassign','decision','audit','delete'].includes(action)) {
+        const readiness=await userApi.rpc('admin_mfa_session_ready')
+        if (readiness.error || readiness.data!==true) throw new RequestError(403)
+      }
 
       if (action === 'orphan-recover') {
         if (!uuid.test(data.object ?? '') || !uuid.test(data.intent ?? '')) throw new RequestError(400)

@@ -43,21 +43,44 @@ export function mountReportAdmin(root:Element,key:string) {
   function authenticator(){
     releaseEvidence()
     view.innerHTML='<h2>認証アプリ</h2><button type="button" data-mfa-enroll>認証アプリを登録</button>'+
+      '<button type="button" data-mfa-remove hidden>現在の認証アプリを解除</button>'+
       '<button type="button" data-case-queue>通報一覧へ</button><div data-mfa-qr></div>'+
       '<form><label>認証コード<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>'+
       '<button>認証する</button></form>'
     const qr=view.querySelector('[data-mfa-qr]')!
     const form=view.querySelector('form')!
     const enroll=view.querySelector<HTMLButtonElement>('[data-mfa-enroll]')!
+    const remove=view.querySelector<HTMLButtonElement>('[data-mfa-remove]')!
     let factor:string|undefined
     const sync=async()=>{
       const {data,error}=await client.auth.mfa.listFactors()
       if(error||!form.isConnected)return
       factor=data.totp.find(item=>item.status==='verified')?.id
       enroll.hidden=Boolean(factor)
+      remove.hidden=!factor
       say(factor?'認証アプリが登録済みです。証拠取得には直近の認証コード確認が必要です。':'認証アプリを登録してください。')
     }
     void sync().catch(failed)
+    remove.onclick=async()=>{
+      if(!factor||remove.disabled||!window.confirm('認証アプリを解除すると全端末からログアウトします。管理操作には再登録が必要です。解除しますか？'))return
+      remove.disabled=true
+      const target=factor
+      try {
+        const intent=await call<string>('begin_admin_mfa_removal',{p_factor:target})
+        const code=window.prompt('解除する認証アプリのコードを入力してください。')
+        if(!code||!/^\d{6}$/.test(code)||!remove.isConnected)return
+        const verified=await client.auth.mfa.challengeAndVerify({factorId:target,code})
+        if(verified.error||!remove.isConnected)throw new Error('authorization unavailable')
+        const response=await fetch('/api/verification/mfa-remove',{
+          method:'POST',signal:stop.signal,
+          headers:{Authorization:'Bearer '+verified.data.access_token,'Content-Type':'application/json'},
+          body:JSON.stringify({factor:target,intent}),
+        })
+        if(!response.ok)throw new Error('removal unavailable')
+        await client.auth.signOut({scope:'local'})
+        renderLogin('認証アプリを解除しました。再度ログインして認証アプリを登録してください。')
+      }catch{failed()}finally{remove.disabled=false}
+    }
     enroll.onclick=()=>{
       enroll.disabled=true
       void client.auth.mfa.enroll({factorType:'totp'}).then(({data,error})=>{
@@ -482,7 +505,10 @@ export function mountReportAdmin(root:Element,key:string) {
       void task.catch(failed).finally(()=>{button.disabled=false})
     }
   }
-  view.innerHTML='<form><label>メール<input name="email" type="email" required></label>'+
+  function renderLogin(message=''){
+    releaseEvidence()
+    say(message)
+    view.innerHTML='<form><label>メール<input name="email" type="email" required></label>'+
     '<label>パスワード<input name="password" type="password" required></label><button>ログイン</button></form>'
   view.querySelector('form')!.onsubmit=event=>{
     event.preventDefault()
@@ -493,7 +519,9 @@ export function mountReportAdmin(root:Element,key:string) {
     const fields=new FormData(form)
     void client.auth.signInWithPassword({email:String(fields.get('email')),password:String(fields.get('password'))})
       .then(({error})=>{if(stop.signal.aborted)return;if(error)failed();else queue()}).finally(()=>{button.disabled=false})
+    }
   }
+  renderLogin()
   return ()=>{stop.abort();releaseEvidence();void client.auth.signOut({scope:'local'})}
 }
 
