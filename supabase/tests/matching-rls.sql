@@ -137,6 +137,9 @@ do $$ begin
   exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub',current_setting('test.mc_reviewer'),true);
+\if :{?reviewer_claims}
+select set_config('request.jwt.claims', :'reviewer_claims', true) is not null;
+\endif
 do $$ begin
   if (select snapshot->>'body' from public.read_report_evidence(current_setting('test.mc_report')::uuid,'架空の審査理由'))
      is distinct from '架空の証拠' then raise exception 'assigned reviewer evidence missing'; end if;

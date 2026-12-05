@@ -5,6 +5,8 @@ select set_config('test.bob', (select id::text from auth.users where email='p2-b
 select set_config('test.unverified', (select id::text from auth.users where email='p2-unverified@example.com'), true);
 select set_config('test.suspended', (select id::text from auth.users where email='p2-suspended@example.com'), true);
 select set_config('test.admin', (select id::text from auth.users where email='p2-admin@example.com'), true);
+select set_config('test.admin_session', (select id::text from auth.sessions
+  where user_id=current_setting('test.admin')::uuid order by created_at desc limit 1), true);
 
 do $$ begin
   if not exists (select 1 from supabase_migrations.schema_migrations where version='20261128010000') then
@@ -102,6 +104,8 @@ do $$ begin
 end $$;
 
 select set_config('request.jwt.claim.sub',current_setting('test.admin'),true);
+select set_config('request.jwt.claims',jsonb_build_object(
+  'sub',current_setting('test.admin'),'session_id',current_setting('test.admin_session'),'role','authenticated')::text,true);
 do $$ begin
   if (select count(*) from public.admins where auth_user_id=auth.uid()) <> 1 then
     raise exception 'admin assignment unavailable to its owner';

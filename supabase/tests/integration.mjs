@@ -1,3 +1,4 @@
+import { enrollFixtureTotp } from './fixture-totp.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -120,6 +121,41 @@ if (migration) {
   execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
     "update public.profile_photos set moderation_status='approved' where user_id='"+alice.id+"'"],{stdio:'ignore'})
   assert.equal((await access(bob,'?photo='+id)).status,200)
+  const evidenceReady=execFileSync('psql',[db,'-At','-c',
+    "select to_regprocedure('public.begin_photo_report(uuid,uuid)') is not null"],{encoding:'utf8'}).trim()==='t'
+  let preserved
+  if(evidenceReady){
+    const reportRequest='?photo='+id+'&report='+randomUUID()
+    const original=await access(bob,'?photo='+id)
+    const result=await access(bob,reportRequest,'POST')
+    assert.equal(result.status,201)
+    preserved={id:(await result.json()).id,bytes:Buffer.from(await original.arrayBuffer())}
+    const replay=await access(bob,reportRequest,'POST')
+    assert.equal((await replay.json()).id,preserved.id)
+    assert.ok((await bob.client.storage.from('report-photo-evidence').download(preserved.id+'.webp')).error)
+    const operation=randomUUID()
+    const fixtureReservation=resultRows(await bob.client.rpc('begin_photo_report',{p_photo:id,p_operation:operation}),'reserve recovery fixture')
+    const claim=resultRows(await provisioner.rpc('claim_photo_evidence',{p_evidence:fixtureReservation.evidence,p_actor:bob.id}),'claim recovery fixture')
+    assert.equal((await access(bob,'?photo='+id+'&report='+operation,'POST')).status,409)
+    assert.equal((await provisioner.storage.from('report-photo-evidence').upload(claim.destination,preserved.bytes,{
+      contentType:'image/webp',upsert:false,
+    })).error,null)
+    const badFinalize=await provisioner.rpc('finish_photo_evidence',{
+      p_evidence:fixtureReservation.evidence,p_lease:claim.lease,p_sha:'invalid',p_bytes:preserved.bytes.length,
+    })
+    assert.ok(badFinalize.error,'database rejects an invalid hash after Storage succeeded')
+    execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
+      "update member_private.report_photo_objects set lease_until=now()-interval '1 minute' where evidence_id='"+fixtureReservation.evidence+"'"],{stdio:'ignore'})
+    const recovered=await access(bob,'?photo='+id+'&report='+operation,'POST')
+    assert.equal(recovered.status,201)
+    assert.equal((await recovered.json()).id,fixtureReservation.evidence)
+    const expired=await provisioner.rpc('finish_photo_evidence',{
+      p_evidence:fixtureReservation.evidence,p_lease:claim.lease,p_error:'storage',
+    })
+    assert.equal(expired.data,false,'expired writer cannot replace the ready state')
+
+  }
+
   resultRows(await bob.client.rpc('block_member',{p_target:alice.id}),'block profile owner')
   assert.equal((await access(bob,'?photo='+id)).status,404)
   assert.equal(resultRows(await bob.client.rpc('read_member_profile',{target:alice.id}),'blocked profile'),null)
@@ -129,6 +165,50 @@ if (migration) {
   const changed=await put('?replace='+id)
   assert.equal(changed.status,201)
   const replacement=(await changed.json()).id
+  if(preserved){
+    const backup=await provisioner.storage.from('report-photo-evidence').download(preserved.id+'.webp')
+    assert.equal(backup.error,null)
+    assert.deepEqual(Buffer.from(await backup.data.arrayBuffer()),preserved.bytes)
+    const reviewerId=execFileSync('psql',[db,'-At','-c',
+      "select id from public.admins where auth_user_id='"+admin.id+"'"],{encoding:'utf8'}).trim()
+    const reportId=execFileSync('psql',[db,'-At','-c',
+      "select report_id from public.report_evidence where id='"+preserved.id+"'"],{encoding:'utf8'}).trim()
+    assert.match(reviewerId,/^[a-f0-9-]{36}$/)
+    assert.match(reportId,/^[a-f0-9-]{36}$/)
+    execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
+      "insert into public.admin_role_permissions(role_id,permission_id) select a.role_id,p.id "+
+      "from public.admins a cross join public.admin_permissions p where a.id='"+reviewerId+
+      "' and p.code='reports.evidence.read' on conflict do nothing; update public.reports set assigned_admin_id='"+
+      reviewerId+"' where id='"+reportId+"'"],{stdio:'ignore'})
+    const read=actor=>access(actor,'?evidence-read=1','POST',JSON.stringify({report:reportId,reason:'Fictional photo review'}),'application/json')
+    assert.equal((await read(bob)).status,403)
+    assert.equal((await read(admin)).status,403)
+    await enrollFixtureTotp(admin.client)
+    const evidence=await read(admin)
+    assert.equal(evidence.status,200)
+    assert.deepEqual(Buffer.from(await evidence.arrayBuffer()),preserved.bytes)
+    const recoverySql=statement=>execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-At','-c',statement],{encoding:'utf8'}).trim()
+    recoverySql('insert into member_private.admin_mfa_recovery_gate values(true)')
+    try {
+      const requestId=resultRows(await admin.client.rpc('request_admin_mfa_recovery'),'open recovery')
+      const denied=await read(admin)
+      assert.equal(denied.status,403)
+      assert.match(denied.headers.get('content-type'),/^application\/json/)
+      const token=resultRows(await admin.client.rpc('issue_admin_mfa_recovery_session',{p_request:requestId}),'recovery token')
+      assert.equal(resultRows(await admin.client.rpc('admin_mfa_recovery_status',
+        {p_request:requestId,p_action:'cancel',p_recovery_token:token}),'cancel recovery'),'cancelled')
+      const restored=await read(admin)
+      assert.equal(restored.status,200)
+      assert.deepEqual(Buffer.from(await restored.arrayBuffer()),preserved.bytes)
+      console.log('A1-01 photo evidence: authorized bytes, recovery denial and bytes after cancellation')
+    } finally {
+      recoverySql('delete from member_private.admin_mfa_recovery_gate')
+    }
+    execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
+      "update public.reports set assigned_admin_id=null where id='"+reportId+"'"],{stdio:'ignore'})
+    assert.equal((await read(admin)).status,403)
+
+  }
   assert.equal((await access(alice,'?photo='+id)).status,404)
   const second=(await (await put()).json()).id
   const reorderBody=JSON.stringify({expected:[replacement,second],order:[second,replacement]})
@@ -142,6 +222,17 @@ if (migration) {
   assert.deepEqual(photoRace.map(result=>result.status).sort(),[201,404])
   assert.equal((await put()).status,404)
   assert.equal((await (await access(alice)).json()).length,6)
+  const otherDevice=createClient(api,key,options)
+  const sameMember=await otherDevice.auth.signInWithPassword({email:'p2-bob@example.com',password})
+  assert.equal(sameMember.error,null)
+  const token=sameMember.data.session.access_token
+  const sessionId=JSON.parse(Buffer.from(token.split('.')[1],'base64url')).session_id
+  assert.match(sessionId,/^[a-f0-9-]{36}$/)
+  execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',"delete from auth.sessions where id='"+sessionId+"'"],{stdio:'ignore'})
+  assert.equal((await handler(new Request(api+'/profile-photos?target='+alice.id,{headers:{
+    Authorization:'Bearer '+token,
+  }}))).status,401)
+
 }
 
 if(execFileSync('psql',[db,'-At','-c',

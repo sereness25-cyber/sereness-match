@@ -110,3 +110,27 @@ Phase 10の基点はPR #25統合コミット。PR #10の選択移植は [PR10_RE
 ## Phase 10-A
 
 依存の修正とアクセス制御の検証を実施。競合試験の範囲と公開前の残課題は [Phase 10-A 検証報告](PHASE10A_TEST_REPORT.md) を参照。Phase 11は承認待ち。
+
+## Phase 11 先行変更
+
+Aの共通セッション判定・権限失効、Bのブロック一覧と解除を先行実装。blocks・entitlements・既存セッション判定を再利用。C〜F、実機、性能、Realtimeと発行済みURL失効は継続。過去フェーズの残課題を維持する。 [検証](PHASE11_TEST_REPORT.md)
+
+## Phase 11 継続開発
+
+Phase 11継続は330e638を基点とし、既存PR #27に追加。Phase 3〜10-Aの残課題は従来の記録を参照。
+
+追加で、Cの担当・状態管理、Eの本文専用問い合わせと初回回答を実装。管理者MFA、写真証拠、D、異議申し立て、公開承認は継続。
+
+## Phase 11 最終継続の追加差分
+
+最終継続の基点は76cbaa3。写真バイナリの保全、証拠取得のTOTP、問い合わせ返信を追加。Phase 3〜10-Aの既存残課題を維持。
+
+後続差分で処分・解除、停止中のパスワード限定異議受付、退会（契約確認が必要な場合は拒否）を追加。添付、監査管理、全導線と競合・性能・実機検証、本番運用承認は継続。
+
+## Phase 11-Z
+
+既存Issueを維持。Phase 11-Zで確認書類、写真復旧、検知、処分訂正を追加。残項目はPHASE11_FINAL_ACCEPTANCE.mdを参照。
+
+## Phase 11-Z2
+
+隔離環境に操作別TOTP付きの孤立ファイル回収、架空の本文検知ルール、Auth失効とRealtime実購読の追加試験を導入した。適用範囲と未実装項目は `PHASE11_FINAL_ACCEPTANCE.md`、回収手順は `EVIDENCE_RECOVERY_RUNBOOK.md`、購読の境界は `REALTIME_REVOCATION_REPORT.md` に記載。Phase 3〜10-Aの残課題、正式なRealtimeの保留、契約確認を含む本番公開条件を維持する。

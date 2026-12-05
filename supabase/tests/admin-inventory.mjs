@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+
+const root=fileURLToPath(new URL('../../',import.meta.url))
+const read=file=>readFileSync(root+file,'utf8').replaceAll('\r\n','\n')
+const sorted=items=>[...new Set(items)].sort()
+const json=value=>JSON.stringify(value,null,2)+'\n'
+const modes={
+  review:['POST','server/verification.mjs'],
+  legacy:['POST','server/verification.mjs'],
+  photo:['POST','server/profile-photos.mjs'],
+}
+const states=['normal','identity_pending','reviewed','approved','executing','retry_pending','reenroll','completed','denied','cancelled','expired']
+const denyStates=['identity_pending','reviewed','approved','executing','retry_pending','reenroll']
+const identities=['authorized','anonymous','member','no_permission','unassigned','stopped_admin','no_mfa',
+  'insufficient_aal','revoked_session','old_jwt','old_refresh','other_device','recovery_token_only']
+const tokenConditions=['valid','absent','before_expiry','at_expiry','after_expiry','consumed','revoked','wrong_admin','wrong_case',
+  'wrong_session','wrong_action','wrong_stage','modified','after_cancel','after_deny','after_completion','after_reactivation']
+const photoOperations=['evidence-read','report']
+
+function source(){
+  const functions={},relations={},policies={},buckets={},http={},rpcCalls={}
+  const register=(map,id,file,line)=>{(map[id]??=[]).push({file,line})}
+  const scan=(file,pattern,map,identify)=>{
+    const content=read(file)
+    for(const match of content.matchAll(pattern))
+      register(map,identify(match),file,content.slice(0,match.index).split('\n').length)
+  }
+  for(const name of readdirSync(root+'supabase/migrations').filter(n=>n.endsWith('.sql')).sort()){
+    const file='supabase/migrations/'+name
+    scan(file,/\bcreate\s+(?:or\s+replace\s+)?function\s+((?:public|member_private)\.\w+)\s*\(/gi,functions,m=>m[1])
+    scan(file,/\bcreate\s+(?:or\s+replace\s+)?(?:table|(?:materialized\s+)?view)\s+(?:if\s+not\s+exists\s+)?((?:public|member_private)\.\w+)\b/gi,relations,m=>m[1])
+    scan(file,/\bcreate policy\s+(\w+)\s+on\s+((?:public|member_private|storage)\.\w+)/gi,policies,m=>m[2]+'.'+m[1])
+    scan(file,/insert into storage\.buckets\s*\([^;]*?\)\s*values\s*\(\s*'([^']+)'/gi,buckets,m=>m[1])
+  }
+  const file=modes.review[1]
+  const routes=read(file)
+  for(const [name,mode] of [['workspaceActions','review'],['actions','legacy']]){
+    const pattern=new RegExp('const '+name+' = new Set\\(\\[([^\\]]+)\\]\\)')
+    const found=routes.match(pattern)
+    assert.ok(found,name)
+    for(const m of found[1].matchAll(/'([^']+)'/g))
+      register(http,mode+':POST:/api/verification/'+m[1],file,routes.slice(0,found.index).split('\n').length)
+  }
+  for(const name of ['assign','audit','delete','submit'])
+    register(http,'review:POST:/api/verification/'+name,file,1)
+  register(http,'legacy:POST:/api/verification/submit',file,1)
+  for(const operation of photoOperations)
+    register(http,'photo:POST:/api/profile-photos?'+operation,modes.photo[1],1)
+  for(const dir of ['admin','server']){
+    for(const name of readdirSync(root+dir).filter(n=>/\.(ts|mjs)$/.test(n)).sort())
+      scan(dir+'/'+name,/\.rpc\(\s*['"]([a-z0-9_]+)['"]/g,rpcCalls,m=>m[1])
+  }
+  return {functions,relations,policies,buckets,http,rpcCalls}
+}
+
+const retired={
+ 'member_private.complete_onboarding':'public.complete_onboarding',
+ 'public.admin_mfa_session_ready_before_recovery':'public.admin_mfa_session_ready',
+ 'member_private.require_recent_totp_before_recovery':'member_private.require_recent_totp',
+ 'member_private.admin_mfa_recovery_status':'public.admin_mfa_recovery_status',
+}
+const sensitive=/^(admin_|.*verification|.*report|.*evidence|.*safety|.*attachment|.*inquir|.*signal|.*orphan)/
+const protectedHttp=/:(?:POST):\/api\/verification\/(?!submit$|status$|attachment-upload$)/
+const stages={write:'A1-①-b',boundary:'A1-①-c',browser:'A1-①-d',regression:'A1-①-e'}
+const verifiedReads=new Set(['list_report_cases','list_safety_signals','list_signal_reviews','list_safety_appeals',
+  'list_safety_audit','list_support_inquiries','list_safety_orphans'])
+const history={commit:'05aea20b2fee5f820fb23128acfe8fbee2ec787b',file:'supabase/tests/admin-mfa-recovery-integration.mjs',
+  url:'https://github.com/sereness25-cyber/sereness-match/actions/runs/47521590569/job/145678937696'}
+function generate(inventory,catalog){
+  const routes=Object.keys(inventory.http).filter(id=>protectedHttp.test(id)||id.endsWith('?evidence-read')).sort()
+  const candidates=catalog
+    ? catalog.functions.filter(row=>row.schema==='public'&&sensitive.test(row.name))
+      .map(row=>row.schema+'.'+row.name+'('+row.arguments+')').sort()
+    : Object.keys(inventory.functions).filter(id=>id.startsWith('public.')&&sensitive.test(id.split('.')[1])).sort()
+  const cases=[]
+  for(const route of [...routes,...candidates]){
+    for(const state of ['normal',...denyStates]){
+      const mapped=verifiedReads.has(route.replace(/^public\./,'').split('(')[0])&&state!=='retry_pending'
+      const expected=state==='normal'?'authorized_control':mapped?'no_data':'requires_route_classification'
+      cases.push({id:route+'@'+state,route,state,identity:'authorized',expected,
+        implementation:mapped?'implemented':'unmapped',execution:mapped?'previous_commit_pass':'evidence_unmapped',
+        evidence:mapped?history:null,acceptance:'unassessed',stage:stages.boundary})
+    }
+  }
+  for(const action of ['request','recovery_navigation','direct_url','other_tab','reload','stale_view','back','revoked','restored','cache'])
+    cases.push({id:'browser:'+action,route:null,state:'normal',identity:'authorized',expected:'requires_scenario_review',
+      implementation:'unmapped',execution:'evidence_unmapped',acceptance:'unassessed',stage:stages.browser})
+  return {states,identities,tokenConditions,candidateRoutes:[...routes,...candidates],cases,
+    totals:{candidateCases:cases.length,unmappedCases:cases.filter(item=>item.execution==='evidence_unmapped').length,
+      previousCommitCases:cases.filter(item=>item.execution==='previous_commit_pass').length}}
+}
+
+function compareCatalog(inventory,catalog){
+  const missing=[]
+  for(const [key,rows] of [['functions',catalog.functions],['relations',catalog.relations]]){
+    for(const row of rows??[]){
+      const id=row.schema+'.'+row.name
+      if(!inventory[key][retired[id]??id])missing.push(id+(row.arguments==null?'':'('+row.arguments+')'))
+    }
+  }
+  for(const bucket of catalog.buckets??[])if(!inventory.buckets[bucket.id])missing.push('bucket:'+bucket.id)
+  for(const policy of catalog.policies??[]){
+    const id=[policy.schemaname,policy.tablename,policy.policyname].join('.')
+    if(!inventory.policies[id])missing.push('policy:'+id)
+  }
+  assert.deepEqual(missing,[],'live catalog objects without a migration source')
+  const stateCheck=catalog.recovery_constraints.find(check=>check.includes('state = ANY'))
+  assert.ok(stateCheck,'live recovery state check')
+  assert.deepEqual(sorted([...stateCheck.matchAll(/'([a-z_]+)'::text/g)].map(m=>m[1])),
+    sorted(states.filter(state=>state!=='normal'&&state!=='expired')),'live recovery states drift')
+}
+
+function validateMatrix(value,expected){
+  assert.equal(new Set(value.cases.map(item=>item.id)).size,value.cases.length,'duplicate case ID')
+  assert.deepEqual(value,expected,'case or total drift')
+}
+
+const inventory=source()
+const matrix=generate(inventory)
+assert.deepEqual(generate(source()),matrix,'reproducible case generation')
+validateMatrix(matrix,generate(inventory))
+const altered=structuredClone(matrix)
+altered.cases.push(altered.cases[0])
+assert.throws(()=>validateMatrix(altered,matrix),/duplicate case ID/)
+assert.throws(()=>validateMatrix({...matrix,cases:matrix.cases.slice(1)},matrix),/case or total drift/)
+assert.throws(()=>validateMatrix({...matrix,totals:{candidateCases:0}},matrix),/case or total drift/)
+const lock='supabase/tests/admin-inventory-source.json'
+if(process.argv.includes('--write-source'))writeFileSync(root+lock,json(inventory))
+assert.deepEqual(inventory,JSON.parse(read(lock)),'source inventory drift; classify changes before refreshing the snapshot')
+const markdown='# A1-①-a 経路棚卸し集計\n\n'+
+  Object.entries(inventory).map(([name,entries])=>'- '+name+' '+Object.keys(entries).length+'件').join('\n')+
+  '\n- 試験候補 '+matrix.totals.candidateCases+'件\n\n候補は経路の操作別条件・既存証跡との照合が必要。必須試験総数には含めない。\n'
+if(process.argv.includes('--write-source'))writeFileSync(root+'docs/ADMIN_INVENTORY_SUMMARY.md',markdown)
+assert.equal(read('docs/ADMIN_INVENTORY_SUMMARY.md'),markdown,'summary drift')
+if(process.env.LOCAL_DB_URL){
+  const db=new URL(process.env.LOCAL_DB_URL)
+  assert.equal(db.host,'127.0.0.1:54322','isolated database required')
+  const query=sql=>JSON.parse(execFileSync('psql',[db.toString(),'-X','-qAt','-v','ON_ERROR_STOP=1'],
+    {input:sql,encoding:'utf8'}))
+  const catalogSql=read('supabase/tests/admin-inventory.sql')
+  const catalog=query(catalogSql)
+  const apiConfig=read('supabase/config.toml').match(/^\[api\]\n([\s\S]*?)(?:^\[|(?![\s\S]))/m)
+  assert.ok(apiConfig,'local API configuration')
+  const exposedSchemas=JSON.parse(apiConfig[1].match(/^schemas\s*=\s*(\[[^\n]+\])/m)[1])
+  assert.deepEqual(exposedSchemas,['public'],'review changes to configured API schemas')
+  compareCatalog(inventory,catalog)
+  const extra=query('begin; create function public.a1_unknown_fixture() returns integer language sql as $$ select 1 $$;\n'+
+    catalogSql+'\nrollback;')
+  assert.throws(()=>compareCatalog(inventory,extra),/without a migration source/)
+  assert.deepEqual(query(catalogSql),catalog,'catalog stable after negative fixture rollback')
+  const result=root+'admin-inventory-results/'
+  mkdirSync(result,{recursive:true})
+  const liveMatrix=generate(inventory,catalog)
+  assert.equal(new Set(liveMatrix.cases.map(item=>item.id)).size,liveMatrix.cases.length)
+  assert.deepEqual(generate(inventory,query(catalogSql)),liveMatrix,'live case generation is reproducible')
+  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:liveMatrix}))writeFileSync(result+name+'.json',json(data))
+}
+console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')

@@ -1,3 +1,4 @@
+import { totpCode } from './fixture-totp.mjs'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { execFileSync } from 'node:child_process'
@@ -31,7 +32,7 @@ const fixture = async handle => {
   const client = createClient(url, publishableKey, options)
   const { session } = ok(await client.auth.signInWithPassword({ email, password }), 'login fixture')
   sql('insert into public.accounts(id,status) values(' + quote(user.id) + ",'active')")
-  return { id: user.id, client, token: session.access_token }
+  return { id: user.id, client, email, password, token: session.access_token }
 }
 const [owner, other, stopped, withdrawn, reviewer, unassigned] = await Promise.all(
   ['owner', 'other', 'stopped', 'withdrawn', 'reviewer', 'unassigned'].map(fixture),
@@ -50,7 +51,7 @@ assert.equal(sql("select count(*) from pg_policies where schemaname='storage' an
 assert.equal(sql("select (not has_function_privilege('authenticated','public.verification_action(uuid,text,uuid,uuid,jsonb,uuid)','execute'))::text"), 'true')
 assert.equal(sql("select (not has_table_privilege('authenticated','public.audit_logs','UPDATE'))::text"), 'true')
 
-const server = createVerificationServer({ url, publishableKey, serviceKey, signedSeconds: 3, maxBytes: 65536 })
+const server = createVerificationServer({ url, publishableKey, serviceKey, signedSeconds: 5, maxBytes: 65536 })
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const origin = 'http://127.0.0.1:' + server.address().port
@@ -121,7 +122,16 @@ try {
   assert.ok(!(await fetch(temporary.replace(age.document, randomUUID()))).ok, 'path tamper')
   sql("delete from public.admin_role_permissions where permission_id=(select id from public.admin_permissions where code='verification.document.read') and role_id=(select id from public.admin_roles where code='verification_fixture')")
   await expect(sign(reviewer), 403, 'revoked permission denies new URLs')
-  await delay(4100)
+  sql("update public.verification_requests set assigned_admin_id=null where id="+quote(age.request))
+  const oldSid=JSON.parse(Buffer.from(reviewer.token.split('.')[1],'base64url')).session_id
+  sql('delete from auth.sessions where id='+quote(oldSid))
+  assert.equal((await fetch(temporary)).status,200,
+    'already-issued URL stays valid after assignment, permission and session revocation')
+  const renewed=ok(await reviewer.client.auth.signInWithPassword({email:reviewer.email,password:reviewer.password}),'renew fictional reviewer session')
+  reviewer.token=renewed.session.access_token
+  sql("update public.verification_requests set assigned_admin_id="+quote(reviewerId)+" where id="+quote(age.request))
+
+  await delay(6100)
   assert.ok(!(await fetch(temporary)).ok, 'expired signed URL')
   sql("insert into public.admin_role_permissions select r.id,p.id from public.admin_roles r cross join public.admin_permissions p where r.code='verification_fixture' and p.code='verification.document.read'")
   await expect(review(reviewer, 'resubmit', age, { reason: 'resubmission' }), 200, 'request resubmission')
@@ -178,31 +188,109 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   assert.ok(!('assigned_admin_id' in own.requests[0]))
   const queue=await result(send(reviewer,'queue',{member:other.id}),200,'reviewer queue')
   assert.equal(queue.requests[0].id,submission.request)
-  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'assign')
+  const factor=ok(await reviewer.client.auth.mfa.enroll({factorType:'totp'}),'workspace authenticator enrollment')
+  let previousCode
+  async function confirmIntent(operation,target,payload){
+    const start=payload
+      ?await reviewer.client.rpc('begin_verification_mutation',{p_action:operation,p_request:target,p_payload:payload})
+      :await reviewer.client.rpc('begin_verification_step_up',{p_operation:operation,p_document:target})
+    const intent=ok(start,'operation challenge')
+    let code=totpCode(factor.totp.secret)
+    while(code===previousCode){
+      await new Promise(resolve=>setTimeout(resolve,500))
+      code=totpCode(factor.totp.secret)
+    }
+    const completed=ok(await reviewer.client.auth.mfa.challengeAndVerify({factorId:factor.id,code}),'document authenticator verification')
+    previousCode=code
+    return {intent,admin:{...reviewer,token:completed.access_token}}
+  }
+  async function authorizeMutation(operation,payload){
+    const {intent,admin}=await confirmIntent(operation,submission.request,payload)
+    return {admin,data:{...payload,intent}}
+  }
+  async function mutate(operation,payload,label){
+    const {admin,data}=await authorizeMutation(operation,payload)
+    await result(send(admin,operation+caseQuery,data),200,label)
+  }
+  const assignment={admin:reviewerId,reason:'queue_assignment'}
+  await result(send(reviewer,'assign'+caseQuery,assignment),403,'password session cannot assign a review')
+  assert.equal((await other.client.rpc('begin_verification_mutation',{
+    p_action:'assign',p_request:submission.request,p_payload:assignment,
+  })).error?.code,'42501')
+  const firstAssignment=await authorizeMutation('assign',assignment)
+  await result(send(firstAssignment.admin,'assign'+caseQuery,{...firstAssignment.data,admin:reviewerId,reason:'different'}),403,'changed assignment rejected')
+  await result(send(firstAssignment.admin,'unassign'+caseQuery,firstAssignment.data),403,'assignment approval is scoped to its operation')
+  await result(send(firstAssignment.admin,'assign?request='+randomUUID(),firstAssignment.data),403,'assignment approval is scoped to its case')
+  await result(send(firstAssignment.admin,'assign'+caseQuery,firstAssignment.data),200,'assign')
   await result(send(unassigned,'detail'+caseQuery),403,'assigned detail enforced')
   const detail=await result(send(reviewer,'detail'+caseQuery),200,'assigned detail')
   assert.equal(detail.birth_date,'1995-07-01')
-  assert.equal((await send(reviewer,'view'+documentQuery)).status,200)
-  await result(send(reviewer,'unassign'+caseQuery),200,'unassign')
+  await result(send(reviewer,'view'+documentQuery),403,'password session cannot view the document')
+  const viewAuth=await confirmIntent('verification.view',submission.document)
+  await result(send(viewAuth.admin,'delete'+documentQuery,{intent:viewAuth.intent,reason:'retention'}),403,'view approval cannot be used for deletion')
+  assert.equal((await send(viewAuth.admin,'view'+documentQuery,{intent:viewAuth.intent})).status,200)
+  await result(send(viewAuth.admin,'view'+documentQuery,{intent:viewAuth.intent}),403,'consumed approval cannot be reused')
+
+  await mutate('unassign',{},'unassign')
   await result(send(reviewer,'view'+documentQuery),403,'former reviewer denied')
-  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'reassign')
-  await result(send(reviewer,'decision'+caseQuery,{status:'resubmit_required',member_reason:'unreadable',
-    internal_code:'manual_followup'}),200,'resubmit reason')
+  await mutate('assign',assignment,'reassign')
+  await mutate('decision',{status:'resubmit_required',member_reason:'unreadable',
+    internal_code:'manual_followup'},'resubmit reason')
   const notice=await result(send(other,'status'),200,'member feedback')
   assert.equal(notice.requests[0].rejection_reason,'unreadable')
   assert.ok(!JSON.stringify(notice).includes('manual_followup'))
-  await result(send(other,'submit'+caseQuery+'&type=age&kind=passport',jpeg,'image/jpeg'),201,'workspace resubmission')
-  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'assign replacement')
+  const replacement=await result(send(other,'submit'+caseQuery+'&type=age&kind=passport',jpeg,'image/jpeg'),201,'workspace resubmission')
+  await mutate('assign',assignment,'assign replacement')
   await result(send(reviewer,'decision'+caseQuery,{status:'approved'}),403,'checks required')
-  const outcomes=await Promise.all([1,2].map(()=>send(reviewer,'decision'+caseQuery,{status:'approved',checks:true})))
+  const approval=await authorizeMutation('decision',{status:'approved',checks:true})
+  const outcomes=await Promise.all([1,2].map(()=>send(approval.admin,'decision'+caseQuery,approval.data)))
   assert.deepEqual(outcomes.map(response=>response.status).sort(),[200,403])
   const approved=await result(send(other,'status'),200,'approved status')
   assert.ok(approved.age_verified && !approved.identity_verified)
   const history=await result(send(reviewer,'detail'+caseQuery),200,'case history')
   assert.ok(history.history.some(event=>event.after_status==='resubmit_required'))
   assert.ok(history.deletable.includes(submission.document))
-  await result(send(reviewer,'delete'+documentQuery,{reason:'retention'}),200,'delete superseded fixture')
+  const deleteAuth=await confirmIntent('verification.delete',submission.document)
+  await result(send(deleteAuth.admin,'delete'+documentQuery,{intent:deleteAuth.intent,reason:'retention'}),200,'delete superseded fixture')
   await result(send(reviewer,'delete'+documentQuery,{reason:'retention'}),403,'already deleted fixture')
   const logs=await result(send(reviewer,'audit'+caseQuery),200,'audit')
   assert.ok(logs.some(log=>log.action==='verification_read' && log.outcome==='success'))
+
+  const oldBearer=deleteAuth.admin.token
+  const oldClient=createClient(url,publishableKey,{
+    auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:'Bearer '+oldBearer}},
+  })
+  const check={p_document:replacement.document,p_request:submission.request}
+  assert.equal(ok(await oldClient.rpc('check_verification_view',check),'elevated factor still valid'),true)
+  ok(await reviewer.client.auth.mfa.unenroll({factorId:factor.id}),'Supabase Auth directly unenrolls the verified factor')
+  assert.equal((await oldClient.rpc('check_verification_view',check)).error?.code,'42501',
+    'old elevated JWT cannot authorize document access after direct MFA removal')
+
+  const enrolled=ok(await reviewer.client.auth.mfa.enroll({factorType:'totp'}),'reenroll before managed removal')
+  const firstCode=totpCode(enrolled.totp.secret)
+  ok(await reviewer.client.auth.mfa.challengeAndVerify({factorId:enrolled.id,code:firstCode}),'prove the new factor')
+  const removalIntent=ok(await reviewer.client.rpc('begin_admin_mfa_removal',{p_factor:enrolled.id}),'factor removal challenge')
+  const staleToken=ok(await reviewer.client.auth.getSession()).session.access_token
+  await result(send({...reviewer,token:staleToken},'mfa-remove',{intent:removalIntent,factor:enrolled.id}),403,'stale TOTP cannot remove factor')
+  let code=totpCode(enrolled.totp.secret)
+  while(code===firstCode){
+    await delay(500)
+    code=totpCode(enrolled.totp.secret)
+  }
+  const removalSession=ok(await reviewer.client.auth.mfa.challengeAndVerify({factorId:enrolled.id,code}),'authorize factor removal')
+  const removalActor={...reviewer,token:removalSession.access_token}
+  await result(send(removalActor,'mfa-remove',{intent:removalIntent,factor:factor.id}),403,'removal tied to the verified factor')
+  await result(send(removalActor,'mfa-remove',{intent:removalIntent,factor:enrolled.id}),200,'remove authenticator using Auth')
+  assert.equal(sql('select count(*) from auth.sessions where user_id='+quote(reviewer.id)),'0')
+  assert.equal(sql('select count(*) from member_private.admin_mfa_removals where id='+quote(removalIntent)+' and completed_at is not null'),'1')
+  assert.equal(sql("select count(*) from public.audit_logs where request_key="+quote(removalIntent)+
+    " and action in ('safety_mfa_removal_requested','safety_mfa_removed')"),'2')
+  await result(send(removalActor,'queue'),401,'removed factor session revoked')
+  const relogin=ok(await reviewer.client.auth.signInWithPassword({email:reviewer.email,password:reviewer.password}),'fresh password session')
+  await result(send({...reviewer,token:relogin.session.access_token},'queue'),403,'administration blocked until reenrollment')
+  const replacementFactor=ok(await reviewer.client.auth.mfa.enroll({factorType:'totp'}),'enroll replacement after removal')
+  const afterRemoval=ok(await reviewer.client.auth.mfa.challengeAndVerify({
+    factorId:replacementFactor.id,code:totpCode(replacementFactor.totp.secret),
+  }),'verify replacement after removal')
+  await result(send({...reviewer,token:afterRemoval.access_token},'queue'),200,'administration restored after renewed MFA')
 }
