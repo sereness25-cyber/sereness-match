@@ -69,11 +69,12 @@ begin
 end;
 $$;
 
-create function public.complete_admin_mfa_removal(p_actor uuid,p_intent uuid) returns boolean
+create function public.complete_admin_mfa_removal(p_actor uuid,p_factor uuid,p_intent uuid) returns boolean
 language plpgsql security definer set search_path='' as $$
 declare item member_private.admin_mfa_removals%rowtype;
 begin
-  select * into item from member_private.admin_mfa_removals where id=p_intent and actor_id=p_actor for update;
+  select * into item from member_private.admin_mfa_removals
+    where id=p_intent and actor_id=p_actor and factor_id=p_factor for update;
   if not found then return false; end if;
   if item.completed_at is not null then return true; end if;
   if exists(select 1 from auth.mfa_factors where id=item.factor_id and user_id=p_actor) then return false; end if;
@@ -88,11 +89,12 @@ $$;
 create function public.admin_mfa_session_ready() returns boolean
 language sql security definer set search_path='' as $$
   select auth.uid() is not null and (
-    not exists(select 1 from member_private.admin_mfa_removals where actor_id=auth.uid()) or exists(
+    not exists(select 1 from member_private.admin_mfa_removals where actor_id=auth.uid())
+    or (auth.jwt()->>'aal'='aal2' and exists(
     select 1 from auth.sessions s join auth.mfa_factors f on f.id=s.factor_id
     where s.id=nullif(auth.jwt()->>'session_id','')::uuid and s.user_id=auth.uid() and s.aal='aal2'
       and f.user_id=auth.uid() and f.status='verified' and f.factor_type='totp'
-      and f.id not in (select factor_id from member_private.admin_mfa_removals where actor_id=auth.uid())));
+      and f.id not in (select factor_id from member_private.admin_mfa_removals where actor_id=auth.uid()))));
 $$;
 
 create or replace function member_private.verification_admin(actor uuid,permission_code text) returns uuid
@@ -110,9 +112,9 @@ end;
 $$;
 
 revoke all on function member_private.admin_mfa_removal_operator(uuid),public.begin_admin_mfa_removal(uuid),
-  public.authorize_admin_mfa_removal(uuid,uuid),public.complete_admin_mfa_removal(uuid,uuid),public.admin_mfa_session_ready()
+  public.authorize_admin_mfa_removal(uuid,uuid),public.complete_admin_mfa_removal(uuid,uuid,uuid),public.admin_mfa_session_ready()
   from public,anon,authenticated;
 grant execute on function public.begin_admin_mfa_removal(uuid),public.authorize_admin_mfa_removal(uuid,uuid),public.admin_mfa_session_ready()
   to authenticated;
-grant execute on function public.complete_admin_mfa_removal(uuid,uuid) to service_role;
+grant execute on function public.complete_admin_mfa_removal(uuid,uuid,uuid) to service_role;
 commit;

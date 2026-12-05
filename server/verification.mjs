@@ -219,13 +219,13 @@ export function createVerificationHandler({
         const allowed=await userApi.rpc('authorize_admin_mfa_removal',{p_factor:factor,p_intent:intent})
         if (allowed.data===true) {
           try {
-            await fetch(new URL('/auth/v1/factors/'+factor,url),{
+            await globalThis.fetch(new URL('/auth/v1/factors/'+factor,url),{
               method:'DELETE',headers:{apikey:publishableKey,Authorization:'Bearer '+bearer[1]},
-              signal:AbortSignal.timeout(10000),
+              signal:globalThis.AbortSignal.timeout(10000),
             })
           } catch { /* Completion checks the actual Auth state after an ambiguous failure. */ }
         }
-        const done=await server.rpc('complete_admin_mfa_removal',{p_actor:user.id,p_intent:intent})
+        const done=await server.rpc('complete_admin_mfa_removal',{p_actor:user.id,p_factor:factor,p_intent:intent})
         if (done.error || done.data!==true) throw new RequestError(allowed.data===true?503:403)
         return result({removed:true})
       }
