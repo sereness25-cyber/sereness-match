@@ -52,6 +52,13 @@ async function send(targetHandler,actor,path,body={}){
     method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),
   }))
 }
+async function assertPrivilegedReadsDenied(label){
+  for(const name of privilegedReads){
+    const response=await target.client.rpc(name)
+    assert.equal(response.error?.code,'42501',label+' '+name)
+    assert.equal(response.data,null,label+' '+name)
+  }
+}
 sql('insert into member_private.admin_mfa_recovery_gate values(true)')
 try {
   for(const {bucket,path,contentType} of objects){
@@ -70,19 +77,17 @@ try {
   const cancelledToken=await issue(target,cancelled)
   assert.equal(ok(await status(target,cancelled,cancelledToken,'cancel')),'cancelled')
   assert.equal((await status(target,cancelled,cancelledToken)).error?.code,'42501')
+  assert.equal((await send(handler,target,'queue')).status,200,'valid ordinary session after cancellation')
   assert.equal((await executor.client.rpc('begin_admin_mfa_recovery_step',{p_action:'execute',p_request:cancelled})).error?.code,'42501')
   const expired=ok(await target.client.rpc('request_admin_mfa_recovery'))
   sql("update member_private.admin_mfa_recoveries set expires_at=now()-interval '1 second' where id="+literal(expired))
   assert.equal((await target.client.rpc('issue_admin_mfa_recovery_session',{p_request:expired})).error?.code,'42501')
   assert.equal((await reviewer.client.rpc('begin_admin_mfa_recovery_step',{p_action:'review',p_request:expired})).error?.code,'42501')
+  assert.equal((await send(handler,target,'queue')).status,200,'valid ordinary session after case expiry')
   const request=ok(await target.client.rpc('request_admin_mfa_recovery'))
   let recoveryToken=await issue(target,request)
   assert.equal(ok(await status(target,request,recoveryToken)),'identity_pending')
-  for(const name of privilegedReads){
-    const response=await target.client.rpc(name)
-    assert.equal(response.error?.code,'42501',name)
-    assert.equal(response.data,null,name)
-  }
+  await assertPrivilegedReadsDenied('identity_pending')
   for(const path of ['queue','reviewers','detail','view','assign','unassign','decision','audit','delete']){
     assert.equal((await send(handler,target,path)).status,403,'workspace '+path)
   }
@@ -122,6 +127,14 @@ try {
   assert.equal((await status(target,request,recoveryToken)).error?.code,'42501')
   recoveryToken=await issue(target,request)
   assert.equal(ok(await status(target,request,recoveryToken)),'identity_pending')
+  const tokenOnly=createClient(url,publishableKey,{...options,global:{headers:{Authorization:'Bearer '+recoveryToken}}})
+  const tokenOnlyRead=await tokenOnly.rpc('list_report_cases')
+  assert.ok(tokenOnlyRead.error,'a recovery token cannot authenticate to the data API')
+  assert.equal(tokenOnlyRead.data,null)
+  const tokenOnlyHttp=await handler(new Request(url+'/api/verification/queue',{
+    method:'POST',headers:{authorization:'Bearer '+recoveryToken,'content-type':'application/json'},body:'{}',
+  }))
+  assert.equal(tokenOnlyHttp.status,401,'a recovery token cannot authenticate to the workspace')
   assert.equal(ok(await target.client.rpc('request_admin_mfa_recovery')),request)
   assert.equal((await send(handler,target,'queue')).status,403)
   const args=action=>({p_action:action,p_request:request})
@@ -138,10 +151,12 @@ try {
     const responses=await Promise.all(Array.from({length:2},()=>actor.client.rpc('apply_admin_mfa_recovery_step',{...args(action),p_intent:intent})))
     assert.equal(responses.filter(r=>r.data===state).length,1)
     assert.equal(responses.filter(r=>r.error?.code==='42501').length,1)
+    await assertPrivilegedReadsDenied(state)
   }
   // Persist an execution claim, then interrupt before the worker makes its Auth call.
   const stoppedIntent=await authorize(interrupted,'execute')
   assert.equal(ok(await interrupted.client.rpc('apply_admin_mfa_recovery_step',{...args('execute'),p_intent:stoppedIntent})),'executing')
+  await assertPrivilegedReadsDenied('executing')
   assert.equal((await executor.client.rpc('begin_admin_mfa_recovery_step',args('execute'))).error?.code,'42501')
   assert.equal((await send(handler,target,'queue')).status,403)
   assert.equal(sql('select count(*) from auth.mfa_factors where user_id='+literal(target.id)),'1')
@@ -156,13 +171,16 @@ try {
   assert.ok((await createClient(url,publishableKey,options).auth.refreshSession({refresh_token:old.refresh_token})).error)
   ok(await target.client.auth.signInWithPassword({email:target.email,password:target.password}))
   assert.equal((await send(handler,target,'queue')).status,403)
+  await assertPrivilegedReadsDenied('reenroll')
   assert.equal((await status(target,request,recoveryToken,'complete')).error?.code,'42501')
   const enrollmentToken=await issue(target,request)
   assert.equal((await status(target,request,enrollmentToken,'complete')).error?.code,'42501')
   await enrollFixtureTotp(target.client)
+  await assertPrivilegedReadsDenied('verified TOTP before recovery completion')
   assert.equal(ok(await status(target,request,enrollmentToken,'complete')),'completed')
   assert.equal((await status(target,request,enrollmentToken,'complete')).error?.code,'42501')
   assert.equal((await send(handler,target,'queue')).status,200)
+  for(const name of privilegedReads)ok(await target.client.rpc(name))
   assert.equal(sql('select count(*) from member_private.admin_mfa_recovery_events where request_id='+literal(request)),'7')
   console.log('Z3-A recovery: default denial, independent TOTP review/approval/execution, interrupted lease retry, Auth reset and reenrollment passed')
 } finally {
