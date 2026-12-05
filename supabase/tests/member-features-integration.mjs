@@ -603,9 +603,30 @@ await enrollFixtureTotp(attachmentAdmin.client)
 const staffImage=await useAttachment(attachmentAdmin,'attachment-read',{id:attachedId},{intent:downloadIntent})
 assert.equal(staffImage.status,200)
 const memberImage=await useAttachment(favoriteActor,'attachment-read',{id:attachedId},{})
-assert.deepEqual(Buffer.from(await staffImage.arrayBuffer()),Buffer.from(await memberImage.arrayBuffer()))
+const storedAttachmentBytes=Buffer.from(await staffImage.arrayBuffer())
+assert.deepEqual(storedAttachmentBytes,Buffer.from(await memberImage.arrayBuffer()))
 assert.equal((await useAttachment(attachmentAdmin,'attachment-read',{id:attachedId},{intent:downloadIntent})).status,403)
 assert.equal(sql("select count(*) from public.audit_logs where action='safety_attachment_read' and request_key="+id(downloadIntent)),'1')
+
+const blockedAttachmentIntent=ok(await get(attachmentAdmin,'begin_attachment_read',{p_id:attachedId}))
+sql('insert into member_private.admin_mfa_recovery_gate values(true)')
+try {
+  const request=ok(await get(attachmentAdmin,'request_admin_mfa_recovery'))
+  const deniedImage=await useAttachment(attachmentAdmin,'attachment-read',{id:attachedId},{intent:blockedAttachmentIntent})
+  assert.equal(deniedImage.status,403)
+  assert.match(deniedImage.headers.get('content-type'),/^application\/json/)
+  assert.deepEqual(Object.keys(await deniedImage.json()).sort(),['error','requestId'])
+  assert.equal(sql('select (used_totp is null)::text from member_private.admin_action_intents where id='+id(blockedAttachmentIntent)),'true')
+  assert.equal(sql("select count(*) from public.audit_logs where action='safety_attachment_read' and request_key="+id(blockedAttachmentIntent)),'0')
+  assert.deepEqual(Buffer.from(await (await useAttachment(favoriteActor,'attachment-read',{id:attachedId},{})).arrayBuffer()),
+    storedAttachmentBytes)
+  const receipt=ok(await get(attachmentAdmin,'issue_admin_mfa_recovery_session',{p_request:request}))
+  assert.equal(ok(await get(attachmentAdmin,'admin_mfa_recovery_status',
+    {p_request:request,p_action:'cancel',p_recovery_token:receipt})),'cancelled')
+  console.log('A1-01 attachment: authorized bytes, recovery denial, unused intent and intact member access')
+} finally {
+  sql('delete from member_private.admin_mfa_recovery_gate')
+}
 
 const auditBefore=sql("select count(*) from public.audit_logs where action='report_evidence_read' and report_id="+id(profileReport))
 const currentCase=ok(await get(reportOperator,'list_report_cases')).find(row=>row.id===profileReport)

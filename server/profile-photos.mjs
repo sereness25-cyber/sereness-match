@@ -49,6 +49,8 @@ export function createProfilePhotoHandler({url,publishableKey,serviceKey}) {
         const bytes=Buffer.from(await object.data.arrayBuffer())
         if(bytes.length!==access.data.bytes||createHash('sha256').update(bytes).digest('hex')!==access.data.sha256)
           throw new PhotoError(503)
+        const readiness=await authenticated().rpc('admin_mfa_session_ready')
+        if(readiness.error||readiness.data!==true)throw new PhotoError(403)
         return new Response(bytes,{headers:{...headers,'Content-Type':'image/webp'}})
       }
       if(request.method==='POST'&&photo&&route.searchParams.has('report')){

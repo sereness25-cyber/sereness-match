@@ -187,6 +187,23 @@ if (migration) {
     const evidence=await read(admin)
     assert.equal(evidence.status,200)
     assert.deepEqual(Buffer.from(await evidence.arrayBuffer()),preserved.bytes)
+    const recoverySql=statement=>execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-At','-c',statement],{encoding:'utf8'}).trim()
+    recoverySql('insert into member_private.admin_mfa_recovery_gate values(true)')
+    try {
+      const requestId=resultRows(await admin.client.rpc('request_admin_mfa_recovery'),'open recovery')
+      const denied=await read(admin)
+      assert.equal(denied.status,403)
+      assert.match(denied.headers.get('content-type'),/^application\/json/)
+      const token=resultRows(await admin.client.rpc('issue_admin_mfa_recovery_session',{p_request:requestId}),'recovery token')
+      assert.equal(resultRows(await admin.client.rpc('admin_mfa_recovery_status',
+        {p_request:requestId,p_action:'cancel',p_recovery_token:token}),'cancel recovery'),'cancelled')
+      const restored=await read(admin)
+      assert.equal(restored.status,200)
+      assert.deepEqual(Buffer.from(await restored.arrayBuffer()),preserved.bytes)
+      console.log('A1-01 photo evidence: authorized bytes, recovery denial and bytes after cancellation')
+    } finally {
+      recoverySql('delete from member_private.admin_mfa_recovery_gate')
+    }
     execFileSync('psql',[db,'-v','ON_ERROR_STOP=1','-c',
       "update public.reports set assigned_admin_id=null where id='"+reportId+"'"],{stdio:'ignore'})
     assert.equal((await read(admin)).status,403)
