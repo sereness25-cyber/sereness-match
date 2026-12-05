@@ -16,6 +16,20 @@ create index admin_mfa_recovery_session_case_idx on member_private.admin_mfa_rec
 alter table member_private.admin_mfa_recovery_sessions enable row level security;
 revoke all on member_private.admin_mfa_recovery_sessions from public,anon,authenticated,service_role;
 
+create function member_private.revoke_recovery_sessions_on_admin_stop() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  if old.is_active and not new.is_active then
+    update member_private.admin_mfa_recovery_sessions set revoked_at=clock_timestamp(),revoke_reason='admin_stopped'
+      where applicant=new.id and revoked_at is null;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function member_private.revoke_recovery_sessions_on_admin_stop() from public,anon,authenticated,service_role;
+create trigger revoke_recovery_sessions_on_admin_stop after update of is_active on public.admins
+ for each row execute function member_private.revoke_recovery_sessions_on_admin_stop();
+
 alter function public.admin_mfa_recovery_status(uuid,text) set schema member_private;
 revoke all on function member_private.admin_mfa_recovery_status(uuid,text) from public,anon,authenticated,service_role;
 
