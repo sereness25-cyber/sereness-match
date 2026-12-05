@@ -251,6 +251,15 @@ export function createVerificationHandler({
           'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff',
         }})
       }
+      if (workspaceOnly && ['assign','unassign','decision'].includes(action)) {
+        const {intent,...payload} = data
+        if (!requestId || !uuid.test(intent ?? '')) throw new RequestError(403)
+        const reply = await userApi.rpc('execute_verification_mutation',{
+          p_action:action,p_request:requestId,p_payload:payload,p_intent:intent,
+        })
+        if (reply.error || reply.data === null) throw new RequestError(403)
+        return result(reply.data)
+      }
       if (workspaceActions.has(action)) return result(await workspace(action, data))
       if (action === 'sign') {
         const { path } = requireData(await call('authorize_sign', data))

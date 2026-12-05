@@ -188,14 +188,13 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
   assert.ok(!('assigned_admin_id' in own.requests[0]))
   const queue=await result(send(reviewer,'queue',{member:other.id}),200,'reviewer queue')
   assert.equal(queue.requests[0].id,submission.request)
-  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'assign')
-  await result(send(unassigned,'detail'+caseQuery),403,'assigned detail enforced')
-  const detail=await result(send(reviewer,'detail'+caseQuery),200,'assigned detail')
-  assert.equal(detail.birth_date,'1995-07-01')
   const factor=ok(await reviewer.client.auth.mfa.enroll({factorType:'totp'}),'workspace authenticator enrollment')
   let previousCode
-  async function confirmIntent(operation,document){
-    const intent=ok(await reviewer.client.rpc('begin_verification_step_up',{p_operation:operation,p_document:document}),'document challenge')
+  async function confirmIntent(operation,target,payload){
+    const start=payload
+      ?await reviewer.client.rpc('begin_verification_mutation',{p_action:operation,p_request:target,p_payload:payload})
+      :await reviewer.client.rpc('begin_verification_step_up',{p_operation:operation,p_document:target})
+    const intent=ok(start,'operation challenge')
     let code=totpCode(factor.totp.secret)
     while(code===previousCode){
       await new Promise(resolve=>setTimeout(resolve,500))
@@ -205,24 +204,46 @@ if(sql("select (to_regprocedure('public.verification_workspace(uuid,text,uuid,uu
     previousCode=code
     return {intent,admin:{...reviewer,token:completed.access_token}}
   }
+  async function authorizeMutation(operation,payload){
+    const {intent,admin}=await confirmIntent(operation,submission.request,payload)
+    return {admin,data:{...payload,intent}}
+  }
+  async function mutate(operation,payload,label){
+    const {admin,data}=await authorizeMutation(operation,payload)
+    await result(send(admin,operation+caseQuery,data),200,label)
+  }
+  const assignment={admin:reviewerId,reason:'queue_assignment'}
+  await result(send(reviewer,'assign'+caseQuery,assignment),403,'password session cannot assign a review')
+  assert.equal((await other.client.rpc('begin_verification_mutation',{
+    p_action:'assign',p_request:submission.request,p_payload:assignment,
+  })).error?.code,'42501')
+  const firstAssignment=await authorizeMutation('assign',assignment)
+  await result(send(firstAssignment.admin,'assign'+caseQuery,{...firstAssignment.data,admin:reviewerId,reason:'different'}),403,'changed assignment rejected')
+  await result(send(firstAssignment.admin,'unassign'+caseQuery,firstAssignment.data),403,'assignment approval is scoped to its operation')
+  await result(send(firstAssignment.admin,'assign?request='+randomUUID(),firstAssignment.data),403,'assignment approval is scoped to its case')
+  await result(send(firstAssignment.admin,'assign'+caseQuery,firstAssignment.data),200,'assign')
+  await result(send(unassigned,'detail'+caseQuery),403,'assigned detail enforced')
+  const detail=await result(send(reviewer,'detail'+caseQuery),200,'assigned detail')
+  assert.equal(detail.birth_date,'1995-07-01')
   await result(send(reviewer,'view'+documentQuery),403,'password session cannot view the document')
   const viewAuth=await confirmIntent('verification.view',submission.document)
   await result(send(viewAuth.admin,'delete'+documentQuery,{intent:viewAuth.intent,reason:'retention'}),403,'view approval cannot be used for deletion')
   assert.equal((await send(viewAuth.admin,'view'+documentQuery,{intent:viewAuth.intent})).status,200)
   await result(send(viewAuth.admin,'view'+documentQuery,{intent:viewAuth.intent}),403,'consumed approval cannot be reused')
 
-  await result(send(reviewer,'unassign'+caseQuery),200,'unassign')
+  await mutate('unassign',{},'unassign')
   await result(send(reviewer,'view'+documentQuery),403,'former reviewer denied')
-  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'reassign')
-  await result(send(reviewer,'decision'+caseQuery,{status:'resubmit_required',member_reason:'unreadable',
-    internal_code:'manual_followup'}),200,'resubmit reason')
+  await mutate('assign',assignment,'reassign')
+  await mutate('decision',{status:'resubmit_required',member_reason:'unreadable',
+    internal_code:'manual_followup'},'resubmit reason')
   const notice=await result(send(other,'status'),200,'member feedback')
   assert.equal(notice.requests[0].rejection_reason,'unreadable')
   assert.ok(!JSON.stringify(notice).includes('manual_followup'))
   const replacement=await result(send(other,'submit'+caseQuery+'&type=age&kind=passport',jpeg,'image/jpeg'),201,'workspace resubmission')
-  await result(send(reviewer,'assign'+caseQuery,{admin:reviewerId,reason:'queue_assignment'}),200,'assign replacement')
+  await mutate('assign',assignment,'assign replacement')
   await result(send(reviewer,'decision'+caseQuery,{status:'approved'}),403,'checks required')
-  const outcomes=await Promise.all([1,2].map(()=>send(reviewer,'decision'+caseQuery,{status:'approved',checks:true})))
+  const approval=await authorizeMutation('decision',{status:'approved',checks:true})
+  const outcomes=await Promise.all([1,2].map(()=>send(approval.admin,'decision'+caseQuery,approval.data)))
   assert.deepEqual(outcomes.map(response=>response.status).sort(),[200,403])
   const approved=await result(send(other,'status'),200,'approved status')
   assert.ok(approved.age_verified && !approved.identity_verified)

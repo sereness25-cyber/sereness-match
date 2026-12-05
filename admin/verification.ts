@@ -141,8 +141,11 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
     }
   }
   let busy=false
-  const stepUp=async(operation:string,document:string)=>{
-    const started=await client.rpc('begin_verification_step_up',{p_operation:operation,p_document:document}).abortSignal(controller.signal)
+  const stepUp=async(operation:string,target:string,payload?:Record<string,unknown>)=>{
+    const request=payload
+      ?client.rpc('begin_verification_mutation',{p_action:operation,p_request:target,p_payload:payload})
+      :client.rpc('begin_verification_step_up',{p_operation:operation,p_document:target})
+    const started=await request.abortSignal(controller.signal)
     if(started.error)throw started.error
     const factors=await client.auth.mfa.listFactors()
     const factor=factors.data?.totp.find(item=>item.status==='verified')
@@ -177,11 +180,14 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
       } else if(operation && form.dataset.request && idPattern.test(form.dataset.request)) {
         const query:Record<string,string>={request:form.dataset.request}
         if(form.dataset.document) query.document=form.dataset.document
-        await get(operation,query,{
+        const payload={
           ...data,reason:operation==='delete'?'retention':'queue_assignment',checks:data.checks==='on',
           internal_code:data.internal_code||null,
-          ...(operation==='delete'&&query.document?{intent:await stepUp('verification.delete',query.document)}:{}),
-        })
+        }
+        const intent=operation==='delete'&&query.document
+          ? await stepUp('verification.delete',query.document)
+          : await stepUp(operation,query.request,payload)
+        await get(operation,query,{...payload,intent})
         await list()
         say('審査操作を記録しました。')
       }
