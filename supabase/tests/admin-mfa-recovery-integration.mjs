@@ -26,11 +26,12 @@ async function admin(label,permissions){
       where code in (${permissions.map(p=>"'"+p+"'").join(',')})`)
   return {client,email,password,id:user.id}
 }
-const [target,reviewer,approver,executor]=await Promise.all([
+const [target,reviewer,approver,executor,interrupted]=await Promise.all([
   admin('target',['verification.list','admin.mfa.recovery.approve']),
   admin('reviewer',['admin.mfa.recovery.review']),
   admin('approver',['admin.mfa.recovery.approve']),
   admin('executor',['admin.mfa.recovery.execute']),
+  admin('interrupted',['admin.mfa.recovery.execute']),
 ])
 await enrollFixtureTotp(target.client)
 const old=ok(await target.client.auth.getSession()).session
@@ -48,6 +49,13 @@ async function send(targetHandler,actor,path,body={}){
 sql('insert into member_private.admin_mfa_recovery_gate values(true)')
 try {
   assert.equal((await send(handler,target,'queue')).status,200)
+  const cancelled=ok(await target.client.rpc('request_admin_mfa_recovery'))
+  assert.equal(ok(await target.client.rpc('admin_mfa_recovery_status',{p_request:cancelled,p_action:'cancel'})),'cancelled')
+  assert.equal((await executor.client.rpc('begin_admin_mfa_recovery_step',{p_action:'execute',p_request:cancelled})).error?.code,'42501')
+  const expired=ok(await target.client.rpc('request_admin_mfa_recovery'))
+  sql("update member_private.admin_mfa_recoveries set expires_at=now()-interval '1 second' where id="+literal(expired))
+  assert.equal(ok(await target.client.rpc('admin_mfa_recovery_status',{p_request:expired})),'expired')
+  assert.equal((await reviewer.client.rpc('begin_admin_mfa_recovery_step',{p_action:'review',p_request:expired})).error?.code,'42501')
   const request=ok(await target.client.rpc('request_admin_mfa_recovery'))
   assert.equal(ok(await target.client.rpc('request_admin_mfa_recovery')),request)
   assert.equal((await send(handler,target,'queue')).status,403)
@@ -66,6 +74,13 @@ try {
     assert.equal(responses.filter(r=>r.data===state).length,1)
     assert.equal(responses.filter(r=>r.error?.code==='42501').length,1)
   }
+  // Persist an execution claim, then interrupt before the worker makes its Auth call.
+  const stoppedIntent=await authorize(interrupted,'execute')
+  assert.equal(ok(await interrupted.client.rpc('apply_admin_mfa_recovery_step',{...args('execute'),p_intent:stoppedIntent})),'executing')
+  assert.equal((await executor.client.rpc('begin_admin_mfa_recovery_step',args('execute'))).error?.code,'42501')
+  assert.equal((await send(handler,target,'queue')).status,403)
+  assert.equal(sql('select count(*) from auth.mfa_factors where user_id='+literal(target.id)),'1')
+  sql("update member_private.admin_mfa_recoveries set lease_until=now()-interval '1 second' where id="+literal(request))
   const intent=await authorize(executor,'execute')
   assert.equal((await send(disabled,executor,'mfa-recovery-execute',{request,intent})).status,404)
   const results=await Promise.all(Array.from({length:2},()=>send(handler,executor,'mfa-recovery-execute',{request,intent})))
@@ -80,8 +95,8 @@ try {
   await enrollFixtureTotp(target.client)
   assert.equal(ok(await target.client.rpc('admin_mfa_recovery_status',{p_request:request,p_action:'complete'})),'completed')
   assert.equal((await send(handler,target,'queue')).status,200)
-  assert.equal(sql('select count(*) from member_private.admin_mfa_recovery_events where request_id='+literal(request)),'6')
-  console.log('Z3-A recovery: disabled by default, independent TOTP review/approval/execution, Auth reset and reenrollment passed')
+  assert.equal(sql('select count(*) from member_private.admin_mfa_recovery_events where request_id='+literal(request)),'7')
+  console.log('Z3-A recovery: default denial, independent TOTP review/approval/execution, interrupted lease retry, Auth reset and reenrollment passed')
 } finally {
   sql('delete from member_private.admin_mfa_recovery_gate')
 }
