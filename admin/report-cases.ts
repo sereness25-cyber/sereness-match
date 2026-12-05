@@ -44,6 +44,7 @@ export function mountReportAdmin(root:Element,key:string) {
     releaseEvidence()
     view.innerHTML='<h2>認証アプリ</h2><button type="button" data-mfa-enroll>認証アプリを登録</button>'+
       '<button type="button" data-mfa-remove hidden>現在の認証アプリを解除</button>'+
+      '<button type="button" data-mfa-recovery>MFA復旧</button>'+
       '<button type="button" data-case-queue>通報一覧へ</button><div data-mfa-qr></div>'+
       '<form><label>認証コード<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>'+
       '<button>認証する</button></form>'
@@ -51,6 +52,7 @@ export function mountReportAdmin(root:Element,key:string) {
     const form=view.querySelector('form')!
     const enroll=view.querySelector<HTMLButtonElement>('[data-mfa-enroll]')!
     const remove=view.querySelector<HTMLButtonElement>('[data-mfa-remove]')!
+    view.querySelector<HTMLButtonElement>('[data-mfa-recovery]')!.onclick=recovery
     let factor:string|undefined
     let pendingRemoval:{factor:string;intent:string;token:string}|undefined
     const sync=async()=>{
@@ -123,6 +125,70 @@ export function mountReportAdmin(root:Element,key:string) {
       }).catch(failed).finally(()=>{button.disabled=false})
     }
     view.querySelector<HTMLButtonElement>('[data-case-queue]')!.onclick=queue
+  }
+
+  function recovery(){
+    releaseEvidence()
+    view.innerHTML='<h2>MFA復旧</h2><p>認証端末を紛失した場合は、独立した担当者による確認が必要です。</p>'+
+      '<button type="button" data-recovery-back>認証アプリへ戻る</button>'+
+      '<button type="button" data-recovery-request>復旧を申請</button>'+
+      '<form><label>申請ID<input name="request" required></label><label>操作<select name="action">'+
+      '<option value="status">状況確認</option><option value="cancel">申請取消</option>'+
+      '<option value="complete">再登録を確定</option><option value="review">本人性の確認を記録</option>'+
+      '<option value="approve">承認</option><option value="deny">否認</option>'+
+      '<option value="execute">復旧を実行</option></select></label><button>続ける</button></form>'
+    view.querySelector<HTMLButtonElement>('[data-recovery-back]')!.onclick=authenticator
+    const form=view.querySelector('form')!
+    const input=form.querySelector<HTMLInputElement>('input')!
+    const states:Record<string,string>={identity_pending:'本人性確認待ち',reviewed:'確認済み・承認待ち',approved:'承認済み',
+      denied:'否認済み',cancelled:'取消済み',expired:'期限切れ',executing:'実行中',retry_pending:'再試行待ち',
+      reenroll:'再ログインし、認証アプリを登録・確認してから再登録を確定してください。',completed:'復旧完了'}
+    view.querySelector<HTMLButtonElement>('[data-recovery-request]')!.onclick=async event=>{
+      const button=event.currentTarget as HTMLButtonElement
+      if(button.disabled||!window.confirm('復旧を申請すると管理操作が一時停止します。申請しますか？'))return
+      button.disabled=true
+      try {
+        const request=await call<string>('request_admin_mfa_recovery',{})
+        if(!form.isConnected)return
+        input.value=request
+        say('復旧を申請しました。状況確認に必要な申請IDを控えてください。')
+      } catch{failed()} finally{button.disabled=false}
+    }
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      const button=form.querySelector('button')!
+      if(button.disabled)return
+      button.disabled=true
+      const action=String(new FormData(form).get('action'))
+      const request=input.value.trim()
+      const args={p_action:action,p_request:request}
+      try {
+        let state:string
+        if(['status','cancel','complete'].includes(action)){
+          if(action==='cancel'&&!window.confirm('復旧申請を取り消しますか？'))return
+          state=await call('admin_mfa_recovery_status',args)
+        }else{
+          if(!window.confirm('指定した申請の操作を確定しますか？'))return
+          const intent=await call<string>('begin_admin_mfa_recovery_step',args)
+          const factors=await client.auth.mfa.listFactors()
+          const factor=factors.data?.totp.find(value=>value.status==='verified')
+          if(!factor||!form.isConnected)throw new Error('authenticator unavailable')
+          const code=window.prompt('この復旧操作を認可する認証コード')
+          if(!code||!/^\d{6}$/.test(code))return
+          const verified=await client.auth.mfa.challengeAndVerify({factorId:factor.id,code})
+          if(verified.error||!form.isConnected)throw new Error('authorization unavailable')
+          if(action==='execute'){
+            const response=await fetch('/api/verification/mfa-recovery-execute',{
+              method:'POST',signal:stop.signal,headers:{Authorization:'Bearer '+verified.data.access_token,'Content-Type':'application/json'},
+              body:JSON.stringify({request,intent}),
+            })
+            if(!response.ok)throw new Error('recovery unavailable')
+            state='reenroll'
+          }else state=await call('apply_admin_mfa_recovery_step',{...args,p_intent:intent})
+        }
+        if(form.isConnected)say(states[state]??'状態を更新しました。')
+      }catch{failed()}finally{button.disabled=false}
+    }
   }
 
   async function inquiryQueue(){

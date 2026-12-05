@@ -6,4 +6,5 @@ createVerificationServer({
   publishableKey:process.env.LOCAL_PUBLISHABLE_KEY,
   serviceKey:process.env.LOCAL_SERVICE_KEY,
   workspaceOnly:true,
+  enableIsolatedMfaRecovery:process.env.LOCAL_ENABLE_ADMIN_MFA_RECOVERY==='true',
 }).listen(5184,'127.0.0.1')

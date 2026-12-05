@@ -11,7 +11,7 @@ const { Request, Response } = globalThis
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const formats = new Map([['image/jpeg', 'jpeg'], ['image/png', 'png']])
 const actions = new Set(['list', 'assign', 'sign', 'decide', 'resubmit', 'delete', 'audit'])
-const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view','attachment-upload','attachment-read','orphan-recover','mfa-remove'])
+const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view','attachment-upload','attachment-read','orphan-recover','mfa-remove','mfa-recovery-execute'])
 class RequestError extends Error {
   constructor(status) {
     super('verification request rejected')
@@ -64,6 +64,7 @@ export function createVerificationHandler({
   url, publishableKey, serviceKey, maxBytes = 10 * 1024 * 1024, signedSeconds = 60,
   allowedMimeTypes = [...formats.keys()],
   workspaceOnly = false,
+  enableIsolatedMfaRecovery = false,
 }) {
   if (new URL(url).origin !== 'http://127.0.0.1:54321' || !publishableKey?.startsWith('sb_publishable_') || !serviceKey ||
       !Number.isInteger(signedSeconds) || signedSeconds < 1 || signedSeconds > 60 ||
@@ -213,6 +214,26 @@ export function createVerificationHandler({
       if (!data || typeof data !== 'object' || Array.isArray(data) ||
           (action === 'assign' && !uuid.test(data.admin ?? ''))) throw new RequestError(400)
 
+      if (action === 'mfa-recovery-execute') {
+        if (!enableIsolatedMfaRecovery) throw new RequestError(404)
+        const {request:recovery,intent}=data
+        if (!uuid.test(recovery ?? '') || !uuid.test(intent ?? '')) throw new RequestError(400)
+        const args={p_request:recovery,p_intent:intent}
+        const started=await userApi.rpc('apply_admin_mfa_recovery_step',{...args,p_action:'execute'})
+        if (started.error || started.data!=='executing') throw new RequestError(403)
+        const workArgs={...args,p_executor:user.id}
+        const work=await server.rpc('admin_mfa_recovery_auth_work',workArgs)
+        if (work.error || !work.data) throw new RequestError(403)
+        for (const factorId of work.data.factors) {
+          try {
+            const attempt=await server.auth.admin.mfa.deleteFactor({userId:work.data.actor,id:factorId})
+            if (attempt.error) break
+          } catch { break }
+        }
+        const finished=await server.rpc('finish_admin_mfa_recovery_work',workArgs)
+        if (finished.error || finished.data!==true) throw new RequestError(503)
+        return result({state:'reenroll'})
+      }
       if (action === 'mfa-remove') {
         const {factor,intent}=data
         if (!uuid.test(factor ?? '') || !uuid.test(intent ?? '')) throw new RequestError(400)
