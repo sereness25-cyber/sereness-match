@@ -27,7 +27,8 @@ async function admin(label,permissions){
   return {client,email,password,id:user.id}
 }
 const [target,reviewer,approver,executor,interrupted]=await Promise.all([
-  admin('target',['verification.list','admin.mfa.recovery.approve']),
+  admin('target',['verification.list','verification.assign','admin.mfa.recovery.approve','reports.list','safety.signals.list',
+    'safety.appeals.review','safety.audit.list','support.inquiries.list','safety.storage.recover']),
   admin('reviewer',['admin.mfa.recovery.review']),
   admin('approver',['admin.mfa.recovery.approve']),
   admin('executor',['admin.mfa.recovery.execute']),
@@ -40,6 +41,11 @@ assert.equal((await target.client.rpc('request_admin_mfa_recovery')).error?.code
 const config={url,publishableKey,serviceKey,workspaceOnly:true}
 const disabled=createVerificationHandler(config)
 const handler=createVerificationHandler({...config,enableIsolatedMfaRecovery:true})
+const legacy=createVerificationHandler({...config,workspaceOnly:false})
+const privilegedReads=['list_report_cases','list_safety_signals','list_signal_reviews','list_safety_appeals',
+  'list_safety_audit','list_support_inquiries','list_safety_orphans']
+const objects=[['verification-documents','image/jpeg'],['report-photo-evidence','image/webp'],['safety-case-attachments','image/png']]
+  .map(([bucket,contentType])=>({bucket,contentType,path:randomUUID()}))
 async function send(targetHandler,actor,path,body={}){
   const token=ok(await actor.client.auth.getSession()).session.access_token
   return targetHandler(new Request(url+'/api/verification/'+path,{
@@ -48,7 +54,14 @@ async function send(targetHandler,actor,path,body={}){
 }
 sql('insert into member_private.admin_mfa_recovery_gate values(true)')
 try {
+  for(const {bucket,path,contentType} of objects){
+    const fixtureStorage=service.storage.from(bucket)
+    ok(await fixtureStorage.upload(path,new Uint8Array([3,1,4]),{contentType}))
+    assert.equal((await ok(await fixtureStorage.download(path)).arrayBuffer()).byteLength,3)
+  }
   assert.equal((await send(handler,target,'queue')).status,200)
+  assert.equal((await send(legacy,target,'list')).status,200,'legacy listing control')
+  for(const name of privilegedReads)ok(await target.client.rpc(name))
   const issue=async (actor,request)=>ok(await actor.client.rpc('issue_admin_mfa_recovery_session',{p_request:request}))
   const status=(actor,request,token,action='status')=>actor.client.rpc('admin_mfa_recovery_status',{
     p_request:request,p_action:action,p_recovery_token:token,
@@ -65,6 +78,30 @@ try {
   const request=ok(await target.client.rpc('request_admin_mfa_recovery'))
   let recoveryToken=await issue(target,request)
   assert.equal(ok(await status(target,request,recoveryToken)),'identity_pending')
+  for(const name of privilegedReads){
+    const response=await target.client.rpc(name)
+    assert.equal(response.error?.code,'42501',name)
+    assert.equal(response.data,null,name)
+  }
+  for(const path of ['queue','reviewers','detail','view','assign','unassign','decision','audit','delete']){
+    assert.equal((await send(handler,target,path)).status,403,'workspace '+path)
+  }
+  for(const path of ['list','sign','decide','resubmit','audit','delete']){
+    assert.equal((await send(legacy,target,path)).status,403,'legacy '+path)
+  }
+  const directWorkspace=await service.rpc('verification_workspace',{actor:target.id,operation:'queue'})
+  assert.equal(ok(directWorkspace),null,'service workspace rechecks the explicitly supplied actor')
+  const factors=ok(await target.client.auth.mfa.listFactors())
+  assert.equal((await target.client.rpc('begin_admin_mfa_removal',{p_factor:factors.totp[0].id})).error?.code,'42501')
+  for(const table of ['verification_documents','report_evidence','audit_logs']){
+    assert.ok((await target.client.from(table).select('*').limit(1)).error,table)
+  }
+  for(const {bucket,path} of objects){
+    const response=await target.client.storage.from(bucket).download(path)
+    assert.ok(response.error,bucket)
+    assert.equal(response.data,null,bucket)
+  }
+  console.log('A1-01 gate: seven RPC controls, nine workspace routes, six legacy routes, three REST tables and three Storage objects')
   assert.equal((await status(target,request,null)).error?.code,'42501')
   assert.equal((await status(target,request,randomUUID())).error?.code,'42501')
   assert.equal((await status(reviewer,request,recoveryToken)).error?.code,'42501')
@@ -129,5 +166,6 @@ try {
   assert.equal(sql('select count(*) from member_private.admin_mfa_recovery_events where request_id='+literal(request)),'7')
   console.log('Z3-A recovery: default denial, independent TOTP review/approval/execution, interrupted lease retry, Auth reset and reenrollment passed')
 } finally {
+  for(const {bucket,path} of objects)await service.storage.from(bucket).remove([path])
   sql('delete from member_private.admin_mfa_recovery_gate')
 }

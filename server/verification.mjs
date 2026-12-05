@@ -95,9 +95,11 @@ export function createVerificationHandler({
       const userApi=createClient(url,publishableKey,{
         ...options,global:{headers:{Authorization:'Bearer '+bearer[1]}},
       })
-      if(workspaceOnly){
-        const active=await userApi.rpc('current_member_session_live')
-        if(active.error||active.data!==true)throw new RequestError(401)
+      const active=await userApi.rpc('current_member_session_live')
+      if(active.error||active.data!==true)throw new RequestError(401)
+      if (actions.has(action) || ['queue','reviewers','detail','view','unassign','decision'].includes(action)) {
+        const readiness=await userApi.rpc('admin_mfa_session_ready')
+        if (readiness.error || readiness.data!==true) throw new RequestError(403)
       }
       const requestId = route.searchParams.get('request')
       const documentId = route.searchParams.get('document')
@@ -250,11 +252,6 @@ export function createVerificationHandler({
         if (done.error || done.data!==true) throw new RequestError(allowed.data===true?503:403)
         return result({removed:true})
       }
-      if (workspaceOnly && ['queue','reviewers','detail','view','assign','unassign','decision','audit','delete'].includes(action)) {
-        const readiness=await userApi.rpc('admin_mfa_session_ready')
-        if (readiness.error || readiness.data!==true) throw new RequestError(403)
-      }
-
       if (action === 'orphan-recover') {
         if (!uuid.test(data.object ?? '') || !uuid.test(data.intent ?? '')) throw new RequestError(400)
         const claim = await userApi.rpc('claim_safety_orphan', {p_object:data.object,p_intent:data.intent})
