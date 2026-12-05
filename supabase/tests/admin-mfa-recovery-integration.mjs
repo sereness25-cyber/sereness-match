@@ -67,6 +67,7 @@ try {
     assert.equal((await ok(await fixtureStorage.download(path)).arrayBuffer()).byteLength,3)
   }
   assert.equal((await send(handler,target,'queue')).status,200)
+  assert.deepEqual(ok(await target.client.from('admins').select('auth_user_id')),[{auth_user_id:target.id}])
   assert.equal((await send(legacy,target,'list')).status,200,'legacy listing control')
   for(const name of privilegedReads)ok(await target.client.rpc(name))
   const issue=async (actor,request)=>ok(await actor.client.rpc('issue_admin_mfa_recovery_session',{p_request:request}))
@@ -87,6 +88,7 @@ try {
   const request=ok(await target.client.rpc('request_admin_mfa_recovery'))
   let recoveryToken=await issue(target,request)
   assert.equal(ok(await status(target,request,recoveryToken)),'identity_pending')
+  assert.deepEqual(ok(await target.client.from('admins').select('auth_user_id')),[])
   await assertPrivilegedReadsDenied('identity_pending')
   for(const path of ['queue','reviewers','detail','view','assign','unassign','decision','audit','delete']){
     assert.equal((await send(handler,target,path)).status,403,'workspace '+path)
@@ -168,6 +170,7 @@ try {
   assert.equal(sql('select count(*) from auth.mfa_factors where user_id='+literal(target.id)),'0')
   assert.equal(sql('select count(*) from auth.sessions where user_id='+literal(target.id)),'0')
   assert.equal((await oldClient.rpc('request_admin_mfa_recovery')).error?.code,'42501')
+  assert.deepEqual(ok(await oldClient.from('admins').select('auth_user_id')),[])
   assert.ok((await createClient(url,publishableKey,options).auth.refreshSession({refresh_token:old.refresh_token})).error)
   ok(await target.client.auth.signInWithPassword({email:target.email,password:target.password}))
   assert.equal((await send(handler,target,'queue')).status,403)
