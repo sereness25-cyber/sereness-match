@@ -115,6 +115,16 @@ jobs:
           mv "$RUNNER_TEMP/20261205100000_admin_recovery_assignment_rls.sql" supabase/migrations/
           supabase migration up --local
           supabase migration list --local
+      - name: Compare A1 administrator inventory with the live catalog
+        run: |
+          set -euo pipefail
+          export LOCAL_DB_URL="$(supabase status -o json | jq -er '.DB_URL')"
+          node supabase/tests/admin-inventory.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a1-admin-inventory-${{ matrix.migration-path }}
+          path: admin-inventory-results/
+          if-no-files-found: error
       - name: Verify Phase 10 preferences, footprints and favorites
         run: |
           set -euo pipefail
