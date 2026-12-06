@@ -304,7 +304,8 @@ const storageServerControls = {
     download:[['workspace_document_view',["authorizeDocument('verification.view')","rpc('check_verification_view'"]]],
     upload:[['member_document_submission',["storage.upload(reserved.path"]]],
     remove:[['workspace_document_delete',["authorizeDocument('verification.delete')","call('delete_result'"]],
-      ['legacy_document_delete',["requireData(await call('delete'"]]],
+      ['legacy_document_delete',["requireData(await call('delete'"]],
+      ['member_document_cleanup',["call('cancel'","call('cancel_done'"]]],
     createSignedUrl:[['legacy_document_sign',["call('authorize_sign'","call('sign_result'"]]],
   },
   'report-photo-evidence': {
@@ -321,12 +322,62 @@ const storageServerControls = {
   },
 }
 
+
+const storageServerScenarios = {
+  member_photo_download:['photo:GET:/api/profile-photos','member','visible_photo',['profile_photo_action:download'],['photo_bytes']],
+  report_source_copy:['photo:POST:/api/profile-photos?report','member','reportable_photo',['begin_photo_report','claim_photo_evidence','finish_photo_evidence'],['source_hash_preserved','evidence_hash_matches']],
+  member_photo_upload:['photo:POST:/api/profile-photos','member','own_profile',['profile_photo_action:reserve','profile_photo_action:finalize'],['new_photo','ready_reference','reclaimable_failed_upload']],
+  member_photo_removal:['photo:DELETE:/api/profile-photos','member','own_photo',['profile_photo_action:retire','profile_photo_action:cleanup'],['photo_retired','removed_or_tracked_for_cleanup']],
+  workspace_document_view:['review:POST:/api/verification/view','administrator','assigned_ready_document_with_verification_view_intent',['consume_verification_step_up','verification_action:authorize_sign','check_verification_view','verification_workspace:read_result'],['document_bytes','read_audit','intent_consumed']],
+  member_document_submission:['review:POST:/api/verification/submit','member','own_eligible_request',['verification_workspace:status','verification_action:check_upload','verification_action:reserve','verification_action:finalize'],['new_document','ready_reference']],
+  member_document_cleanup:['review:POST:/api/verification/submit','member','own_failed_reservation',['verification_action:cancel','verification_action:cancel_done'],['ready_document_preserved','abandoned_object_removed_or_tracked']],
+  workspace_document_delete:['review:POST:/api/verification/delete','administrator','document_delete_permission_and_verification_delete_intent',['consume_verification_step_up','verification_action:delete','verification_action:delete_result'],['object_removed','document_state_updated','delete_audit','intent_consumed']],
+  legacy_document_delete:['legacy:POST:/api/verification/delete','administrator','legacy_document_delete_permission',['verification_action:delete','verification_action:delete_result'],['object_removed','document_state_updated','delete_audit']],
+  legacy_document_sign:['legacy:POST:/api/verification/sign','administrator','assigned_ready_document',['verification_action:authorize_sign','verification_action:sign_result'],['new_expiring_url','sign_audit']],
+  administrator_evidence_download:['photo:POST:/api/profile-photos?evidence-read','administrator','assigned_ready_report_with_evidence_permission',['authorize_photo_evidence','admin_mfa_session_ready'],['evidence_hash_matches','read_audit']],
+  report_destination_integrity:['photo:POST:/api/profile-photos?report','member','report_reservation_and_current_lease',['begin_photo_report','claim_photo_evidence','finish_photo_evidence'],['evidence_hash_matches','ready_reference']],
+  report_destination_creation:['photo:POST:/api/profile-photos?report','member','report_reservation_and_current_lease',['begin_photo_report','claim_photo_evidence','finish_photo_evidence'],['new_evidence','evidence_hash_matches','ready_reference']],
+  orphan_recovery:['review:POST:/api/verification/orphan-recover','administrator','unreferenced_object_and_storage_orphan_recover_intent',['claim_safety_orphan','finish_safety_orphan'],['object_removed','processing_state_finalized','claim_and_result_audit','intent_consumed']],
+  administrator_attachment_read:['review:POST:/api/verification/attachment-read','administrator','assigned_ready_attachment_with_attachment_read_intent',['authorize_attachment_read','complete_attachment_read','record_safety_attachment_download'],['attachment_hash_matches','read_audit','intent_consumed']],
+  member_attachment_read:['review:POST:/api/verification/attachment-read','member','own_ready_attachment',['read_my_safety_attachment'],['attachment_hash_matches']],
+  duplicate_upload_check:['review:POST:/api/verification/attachment-upload','member','authorized_duplicate_attachment_reservation',['prepare_safety_attachment','finish_safety_attachment'],['single_object','stored_hash_matches','ready_reference']],
+  member_case_attachment_upload:['review:POST:/api/verification/attachment-upload','member','own_eligible_case_or_reply',['prepare_safety_attachment','finish_safety_attachment'],['new_attachment','ready_reference','stored_hash_matches']],
+}
+
+function storageServerContract(use,bucket,operation) {
+  const scenario=storageServerScenarios[use]
+  assert.ok(scenario,'Storage server acceptance scenario missing: '+use)
+  const [http,actor,fixture,rpcs,successChecks]=scenario
+  const mutation=Boolean(storageMutationChecks[operation])
+  // Each test ID identifies the HTTP request; several Storage uses can assert effects on that request.
+  const scenarioId=http+'@'+use.replace(/^report_(source_copy|destination_integrity|destination_creation)$/,'member_photo_report')
+  const stage=mutation||scenarioId.endsWith('@member_photo_report')?stages.write:stages.boundary
+  const denialChecks=['no_protected_bytes','no_signed_url',...(storageMutationChecks[operation]??[])]
+  if(mutation) denialChecks.push('no_unauthorized_reference_change')
+  const conditions=['no_current_session',actor==='administrator'?'missing_operation_permission':'actor_fixture_unauthorized']
+  if(actor==='administrator') conditions.push('recovery_blocks_administration','mfa_not_ready')
+  if(fixture.includes('assigned_')) conditions.push('not_assigned')
+  if(fixture.includes('_intent')) conditions.push('invalid_or_expired_intent')
+  return {
+    id:'storage:server:'+bucket+':'+operation+':'+use,http,actor,fixture,rpcs,successChecks,
+    currentSessionRequired:true,
+    cases:[{id:scenarioId+':control',expected:'allow',stage},
+      ...conditions.map(condition=>({
+        id:scenarioId+':'+condition,condition,expected:'deny',control:scenarioId+':control',
+        stage,checks:denialChecks,
+      }))],
+    execution:'evidence_unmapped',acceptance:'unassessed',
+  }
+}
+
+
 function storageServerEvidence(bucket,operation,source) {
   const entries=storageServerControls[bucket][operation]
   assert.ok(entries?.length,'Storage service operation has no recorded controls: '+bucket+':'+operation)
   const contents=read(source)
   return entries.map(([use,markers])=>({
     use,
+    ...storageServerContract(use,bucket,operation),
     controls:markers.map(marker=>{
       const offset=contents.indexOf(marker)
       assert.ok(offset>=0,'Storage handler control changed: '+source+' '+marker)
@@ -391,6 +442,28 @@ function classifyStorageRoutes(catalog) {
       return {id,bucket:bucket.id,operation,publicBucket:bucket.public,candidatePolicies,server,direct,requiredCases,signedUrlBoundary}
     })
   })
+}
+
+function storageServerCaseIndex(storage,inventory) {
+  const cases=new Map()
+  const uses=storage.flatMap(route=>route.server?.uses??[])
+  assert.equal(new Set(uses.map(use=>use.id)).size,uses.length,'duplicate Storage service use ID')
+  for (const use of uses) {
+    assert.ok(inventory.http[use.http],'Storage use references an unknown HTTP route: '+use.http)
+    for (const {checks,...definition} of use.cases) {
+      const existing=cases.get(definition.id)
+      const assertion={use:use.id,checks:checks??use.successChecks}
+      if (existing) {
+        assert.deepEqual(existing.definition,definition,'conflicting shared Storage test: '+definition.id)
+        existing.assertions.push(assertion)
+      } else cases.set(definition.id,{definition,assertions:[assertion],acceptance:'unassessed'})
+    }
+  }
+  for(const {definition} of cases.values()){
+    if(definition.control) assert.equal(cases.get(definition.control)?.definition.expected,'allow',
+      'missing Storage positive control: '+definition.id)
+  }
+  return [...cases.values()]
 }
 
 function dataRoutes(catalog, schemas) {
@@ -533,8 +606,12 @@ if(process.env.LOCAL_DB_URL){
   const missingStoragePolicy={...catalog,policies:catalog.policies.filter(
     item=>item.policyname!=='verification_objects_deny')}
   assert.throws(()=>classifyStorageRoutes(missingStoragePolicy),/Storage restrictive policy drift/)
+  const storageServerCases=storageServerCaseIndex(liveMatrix.storage,inventory)
+  const invalidStorage=structuredClone(liveMatrix.storage)
+  invalidStorage.find(route=>route.server).server.uses[0].http='unknown-route'
+  assert.throws(()=>storageServerCaseIndex(invalidStorage,inventory),/unknown HTTP route/)
   const repeatedCatalog=query(catalogSql)
   assert.deepEqual({...generate(inventory,repeatedCatalog),...dataRoutes(repeatedCatalog,exposedSchemas)},liveMatrix,'live case generation is reproducible')
-  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:liveMatrix,reconciliation}))writeFileSync(result+name+'.json',json(data))
+  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:{...liveMatrix,storageServerCases},reconciliation}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')
