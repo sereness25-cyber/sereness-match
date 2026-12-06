@@ -562,6 +562,46 @@ function restAcceptanceCases(routes) {
   })
 }
 
+
+const reviewedReportRpc = {
+  manage_report_case:['report_case','report_audit'],
+  manage_signal_review:['signal_review','signal_audit'],
+  issue_safety_penalty:['penalty','member_notice','penalty_audit'],
+  revoke_safety_penalty:['penalty','revoke_audit'],
+  correct_safety_penalty:['penalty','correction_audit','operation_intent'],
+  review_safety_appeal:['appeal','appeal_audit'],
+  inspect_photo_evidence_recovery:[],
+  list_assigned_safety_attachments:[],
+  claim_safety_orphan:['orphan_claim','storage_object','operation_intent','orphan_audit'],
+  begin_safety_orphan_recovery:['operation_intent'],
+}
+
+function reportRpcDefinitions(matrix,inventory) {
+  const gateFile='supabase/migrations/20261205090000_admin_recovery_access_gate.sql'
+  const gate=read(gateFile)
+  assert.ok(gate.includes('if member_private.recovery_blocks_admin(actor)'),'report authorization gate source changed')
+  return matrix.cases.filter(item=>item.route?.startsWith('public.') &&
+    Object.hasOwn(reviewedReportRpc,item.route.slice(7).split('(')[0])).map(item=>{
+    const name=item.route.slice(7).split('(')[0]
+    const effects=reviewedReportRpc[name]
+    const locations=inventory.functions['public.'+name]
+    const source=locations.at(-1)
+    const body=read(source.file).split('\n').slice(source.line-1).join('\n').split(/\n\$\$;/)[0]
+    assert.ok(body.includes('member_private.report_operator('),'reviewed RPC no longer calls report_operator: '+name)
+    const allowed=item.state==='normal'
+    return {
+      id:item.id,route:item.route,stage:effects.length?stages.write:stages.boundary,condition:item.state,
+      expected:allowed?'allow':'deny',control:allowed?null:item.route+'@normal',
+      checks:allowed?['valid_assigned_fixture_and_operation_permission',...effects.map(effect=>'expected_'+effect)]:
+        ['sqlstate_42501','no_privileged_data',...effects.map(effect=>'unchanged_'+effect)],
+      prerequisites:['current_admin_session','valid_operation_input','required_permission','operation_specific_fixture',
+        ...(allowed?['recovery_gate_open']:['blocking_recovery_state','otherwise_authorized'])],
+      gateSource:[source,{file:gateFile,guard:'recovery_blocks_admin'}],
+    }
+  })
+}
+
+
 function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence,adapters) {
   const evidence=new Map(storageEvidence.entries.map(entry=>[entry.id,entry]))
   const storage=matrix.storage.flatMap(route=>[...route.requiredCases,...route.signedUrlBoundary]
@@ -613,6 +653,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   })
 
 
+  const reportRpc=reportRpcDefinitions(matrix,inventory)
   const wrapperControl=legacyMfa.caller+'@recovery-wrapper:normal'
   const legacyWrapper=['normal',...denyStates].map(state=>({
     id:legacyMfa.caller+'@recovery-wrapper:'+state,route:legacyMfa.caller,
@@ -637,8 +678,8 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     condition:'final_commit_isolated_ci',expected:'regression_pass',checks:[check]}))
 
   const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
-    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
-  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression].map(item=>{
+    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc].map(item=>{
     const linked=evidence.get(item.id)?.assertions??item.historicalEvidence??[]
     return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
       execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
@@ -666,7 +707,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     finalizedRequiredTotal:null,
     defined:definitions.length,
     storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,legacyWrapper:legacyWrapper.length,
-    serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
+    reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
     partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
     withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
     unassessed:definitions.length,
