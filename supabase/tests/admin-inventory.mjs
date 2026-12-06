@@ -671,6 +671,37 @@ function delegatedRpcDefinitions(matrix,inventory) {
 }
 
 
+
+const reviewedMemberMutations = {
+  begin_photo_report:['settings_actor()','exchange_profile_visible(actor,target)','report_reservation'],
+  prepare_safety_attachment:['attachment_owner(','owner_id=actor','attachment_reservation'],
+  reply_to_safety_appeal:['recent_member_password()','member_id=actor','appeal_supplement'],
+  report_date_invitation:['chat_session_valid()','me not in (d.sender_id,d.receiver_id)','date_report_and_evidence'],
+  submit_profile_report:['lock_activity_session(actor)','reporter_id=actor','profile_report_and_evidence'],
+  submit_safety_appeal:['recent_member_password()','member_id=actor','appeal_submission'],
+  submit_support_inquiry:['lock_activity_session(actor)','owner_id=actor','inquiry_submission'],
+}
+
+function memberMutationDefinitions(matrix,inventory) {
+  return matrix.cases.filter(item=>item.route?.startsWith('public.') &&
+    Object.hasOwn(reviewedMemberMutations,item.route.slice(7).split('(')[0])).map(item=>{
+    const name=item.route.slice(7).split('(')[0]
+    const [authScope,objectScope,effect]=reviewedMemberMutations[name]
+    const source=inventory.functions['public.'+name].at(-1)
+    const body=read(source.file).split('\n').slice(source.line-1).join('\n').split(/\n\$\$;/)[0]
+    assert.ok(body.includes(authScope)&&body.includes(objectScope),'reviewed member mutation predicate changed: '+name)
+    return {
+      id:item.id,route:item.route,stage:stages.write,condition:item.state,expected:'allow',
+      control:item.state==='normal'?null:item.route+'@normal',
+      prerequisites:['otherwise_eligible_member','valid_operation_fixture','live_member_session',
+        'operation_specific_member_authentication',...(item.state==='normal'?[]:['recovery_state_without_member_session_revocation'])],
+      checks:['expected_'+effect,'unrelated_fixture_unchanged','no_administrator_privilege_used'],
+      gateSource:[{...source,authScope,objectScope}],
+    }
+  })
+}
+
+
 function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence,adapters) {
   const evidence=new Map(storageEvidence.entries.map(entry=>[entry.id,entry]))
   const storage=matrix.storage.flatMap(route=>[...route.requiredCases,...route.signedUrlBoundary]
@@ -723,6 +754,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
 
 
   const delegatedRpc=delegatedRpcDefinitions(matrix,inventory)
+  const memberMutations=memberMutationDefinitions(matrix,inventory)
   const memberReads=memberReadDefinitions(matrix,inventory)
   const reportRpc=reportRpcDefinitions(matrix,inventory)
   const wrapperControl=legacyMfa.caller+'@recovery-wrapper:normal'
@@ -749,8 +781,8 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     condition:'final_commit_isolated_ci',expected:'regression_pass',checks:[check]}))
 
   const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
-    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),...memberReads.map(item=>item.route),...delegatedRpc.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
-  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc,...memberReads,...delegatedRpc].map(item=>{
+    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),...memberReads.map(item=>item.route),...delegatedRpc.map(item=>item.route),...memberMutations.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc,...memberReads,...delegatedRpc,...memberMutations].map(item=>{
     const linked=evidence.get(item.id)?.assertions??item.historicalEvidence??[]
     return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
       execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
@@ -778,7 +810,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     finalizedRequiredTotal:null,
     defined:definitions.length,
     storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,legacyWrapper:legacyWrapper.length,
-    delegatedRpc:delegatedRpc.length,memberReads:memberReads.length,reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
+    memberMutations:memberMutations.length,delegatedRpc:delegatedRpc.length,memberReads:memberReads.length,reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
     partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
     withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
     unassessed:definitions.length,
