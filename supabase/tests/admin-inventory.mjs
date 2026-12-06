@@ -232,7 +232,20 @@ function compareCatalog(inventory,catalog){
 }
 
 function validateMatrix(value,expected){
+  assert.equal(new Set(value.candidateRoutes).size,value.candidateRoutes.length,'duplicate route ID')
   assert.equal(new Set(value.cases.map(item=>item.id)).size,value.cases.length,'duplicate case ID')
+  const routes=new Set(value.candidateRoutes)
+  const knownStates=new Set(states)
+  const knownIdentities=new Set(identities)
+  for(const item of value.cases){
+    assert.ok(item.route===null&&item.id.startsWith('browser:') || routes.has(item.route),'unknown case route: '+item.id)
+    assert.ok(knownStates.has(item.state),'unknown recovery state: '+item.id)
+    assert.ok(knownIdentities.has(item.identity),'unknown identity: '+item.id)
+  }
+  for(const item of value.notApplicable??[]){
+    assert.ok(routes.has(item.route)&&item.reason?.trim()&&item.source?.file&&item.source?.line>0,
+      'missing not-applicable basis')
+  }
   assert.deepEqual(value,expected,'case or total drift')
 }
 
@@ -257,6 +270,14 @@ altered.cases.push(altered.cases[0])
 assert.throws(()=>validateMatrix(altered,matrix),/duplicate case ID/)
 assert.throws(()=>validateMatrix({...matrix,cases:matrix.cases.slice(1)},matrix),/case or total drift/)
 assert.throws(()=>validateMatrix({...matrix,totals:{candidateCases:0}},matrix),/case or total drift/)
+const withChangedCase = fields=>({...matrix,cases:[{...matrix.cases[0],...fields},...matrix.cases.slice(1)]})
+assert.throws(()=>validateMatrix(withChangedCase({route:'missing'}),matrix),/unknown case route/)
+assert.throws(()=>validateMatrix(withChangedCase({state:'unexpected'}),matrix),/unknown recovery state/)
+assert.throws(()=>validateMatrix(withChangedCase({identity:'unexpected'}),matrix),/unknown identity/)
+assert.throws(()=>validateMatrix({...matrix,candidateRoutes:[...matrix.candidateRoutes,matrix.candidateRoutes[0]]},matrix),
+  /duplicate route ID/)
+assert.throws(()=>validateMatrix({...matrix,notApplicable:[{route:matrix.candidateRoutes[0]}]},matrix),
+  /missing not-applicable basis/)
 const lock='supabase/tests/admin-inventory-source.json'
 if(process.argv.includes('--write-source'))writeFileSync(root+lock,json(inventory))
 assert.deepEqual(inventory,JSON.parse(read(lock)),'source inventory drift; classify changes before refreshing the snapshot')
