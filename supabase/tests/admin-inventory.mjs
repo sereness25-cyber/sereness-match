@@ -182,6 +182,40 @@ function reconcileCandidates(sourceMatrix, liveMatrix, catalog, exposedSchemas) 
       liveOnly:liveCases.size},
   }
 }
+const restReadPolicyGroups = [
+  ['member_own_read', {
+    account_private:['private_read_own'], accounts:['accounts_read_own'], blocks:['blocks_owner_read'],
+    entitlements:['entitlements_read_own'], reports:['reports_owner_read'], skips:['skips_owner_read'],
+    verification_requests:['verification_read_own'],
+  }],
+  ['member_participant_read', {
+    conversation_members:['conversation_members_party_read'], conversations:['conversations_party_read'],
+    likes:['likes_party_read'], matches:['matches_party_read'], messages:['messages_party_read'],
+  }],
+  ['member_visibility_read', {profiles:['profiles_active_session','profiles_read']}],
+  ['administrator_own_assignment_read', {admins:['admin_assignment_current_session','admin_read_own_assignment']}],
+]
+
+function reviewRestRead(relation, operation, policies) {
+  if (relation.schema !== 'public' || operation !== 'SELECT' || !relation.relrowsecurity) return null
+  for (const [classification, tables] of restReadPolicyGroups) {
+    const policyNames = tables[relation.name]
+    if (!policyNames) continue
+    assert.deepEqual(sorted(policies.map(policy=>policy.policyname)),sorted(policyNames),
+      'REST policy set changed: '+relation.name)
+    assert.ok(policies.every(policy=>policy.qual && policy.roles.includes('authenticated')),
+      'REST policy predicates or role changed: '+relation.name)
+    return {
+      classification,
+      authorization: classification === 'administrator_own_assignment_read'
+        ? {actor:'active administrator reading own assignment', liveSession:true, mfaReadiness:true,
+          recoveryGate:'admin_mfa_session_ready', requiresAcceptanceCases:true}
+        : {actor:'member under row policy', administratorPrivilege:false},
+      evidence:'PostgreSQL RLS policy predicates and role grants',
+    }
+  }
+  return null
+}
 function classifyDataRoutes(catalog, exposedSchemas) {
   const rest = catalog.relations.flatMap(relation => {
     const target = relation.schema + '.' + relation.name
@@ -197,6 +231,11 @@ function classifyDataRoutes(catalog, exposedSchemas) {
         requirements.every(cmd => relation.operations[cmd][role] ||
           relation.operations[cmd][role + '_columns'] === true),
       ]))
+      const canReach = ['anon','authenticated'].some(role=>schema[role+'_usage'] && grants[role])
+      const candidates = policies.filter(policy=>policy.cmd==='ALL' || policyCommands.includes(policy.cmd))
+      const classification = !exposed ? {classification:'internal_schema'} :
+        !canReach ? {classification:'no_client_grant'} :
+          reviewRestRead(relation,operation,candidates) ?? {classification:'policy_review_required'}
       return {
         id: 'rest:' + target + ':' + operation, target, operation, exposed, grants,
         roleEvidence: Object.fromEntries(['anon', 'authenticated'].map(role => [role, {
@@ -213,8 +252,7 @@ function classifyDataRoutes(catalog, exposedSchemas) {
         columnAcls: relation.columns,
         rls: relation.relrowsecurity, forcedRls: relation.relforcerowsecurity,
         policies: policies.filter(policy => policy.cmd === 'ALL' || policyCommands.includes(policy.cmd)),
-        classification: !exposed ? 'internal_schema' :
-          !['anon', 'authenticated'].some(role => schema[role + '_usage'] && grants[role]) ? 'no_client_grant' : 'policy_review_required',
+        ...classification,
       }
     })
   })
