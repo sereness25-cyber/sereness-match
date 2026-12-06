@@ -19,6 +19,8 @@ select jsonb_build_object(
       order by a.attnum) from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and not a.attisdropped) as columns,
     (select jsonb_object_agg(op,jsonb_build_object('anon',has_table_privilege('anon',c.oid,op),
       'authenticated',has_table_privilege('authenticated',c.oid,op),
+      'anon_columns',case when op in ('SELECT','INSERT','UPDATE')
+        then has_any_column_privilege('anon',c.oid,op) else null end,
       'authenticated_columns',case when op in ('SELECT','INSERT','UPDATE')
         then has_any_column_privilege('authenticated',c.oid,op) else null end))
      from unnest(array['SELECT','INSERT','UPDATE','DELETE']) op) as operations

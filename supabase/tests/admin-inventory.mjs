@@ -136,6 +136,8 @@ function generate(inventory,catalog){
 function classifyDataRoutes(catalog, exposedSchemas) {
   const rest = catalog.relations.flatMap(relation => {
     const target = relation.schema + '.' + relation.name
+    const schema = catalog.schemas.find(item => item.name === relation.schema)
+    assert.ok(schema, 'missing REST schema evidence: ' + target)
     const policies = (catalog.policies ?? []).filter(policy =>
       policy.schemaname === relation.schema && policy.tablename === relation.name)
     return ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT'].map(operation => {
@@ -148,10 +150,22 @@ function classifyDataRoutes(catalog, exposedSchemas) {
       ]))
       return {
         id: 'rest:' + target + ':' + operation, target, operation, exposed, grants,
+        roleEvidence: Object.fromEntries(['anon', 'authenticated'].map(role => [role, {
+          schemaUsage: schema[role + '_usage'],
+          requiredPrivileges: requirements.map(command => ({
+            command,
+            relationGrant: relation.operations[command][role],
+            anyColumnGrant: relation.operations[command][role + '_columns'] ?? null,
+          })),
+          membership: (catalog.role_members ?? []).filter(item => item.member === role || item.role === role),
+        }])),
+        relationKind: relation.relkind,
+        relationAcl: relation.acl,
+        columnAcls: relation.columns,
         rls: relation.relrowsecurity, forcedRls: relation.relforcerowsecurity,
         policies: policies.filter(policy => policy.cmd === 'ALL' || policyCommands.includes(policy.cmd)),
         classification: !exposed ? 'internal_schema' :
-          !grants.anon && !grants.authenticated ? 'no_client_grant' : 'policy_review_required',
+          !['anon', 'authenticated'].some(role => schema[role + '_usage'] && grants[role]) ? 'no_client_grant' : 'policy_review_required',
       }
     })
   })
@@ -298,10 +312,19 @@ if(process.env.LOCAL_DB_URL){
   const exposedSchemas=JSON.parse(apiConfig[1].match(/^schemas\s*=\s*(\[[^\n]+\])/m)[1])
   assert.deepEqual(exposedSchemas,['public'],'review changes to configured API schemas')
   compareCatalog(inventory,catalog)
-  const extra=query('begin; create function public.a1_unknown_fixture() returns integer language sql as $$ select 1 $$;\n'+
-    catalogSql+'\nrollback;')
-  assert.throws(()=>compareCatalog(inventory,extra),/without a migration source/)
-  assert.deepEqual(query(catalogSql),catalog,'catalog stable after negative fixture rollback')
+  const unknownCatalogObjects = [
+    ['RPC', 'create function public.a1_unknown_fixture() returns integer language sql as $$ select 1 $$;'],
+    ['table', 'create table public.a1_unknown_fixture (id integer);'],
+    ['view', 'create view public.a1_unknown_fixture as select 1 as id;'],
+    ['storage policy', 'create policy a1_unknown_fixture on storage.objects for select using (false);'],
+  ]
+  for (const [label, ddl] of unknownCatalogObjects) {
+    const extra=query('begin; '+ddl+'\n'+catalogSql+'\nrollback;')
+    assert.throws(()=>compareCatalog(inventory,extra),/without a migration source[^]*a1_unknown_fixture/,label)
+    const restored=query(catalogSql)
+    compareCatalog(inventory,restored)
+    assert.deepEqual(restored,catalog,'catalog restored after '+label+' fixture')
+  }
   const result=root+'admin-inventory-results/'
   mkdirSync(result,{recursive:true})
   const liveMatrix={...generate(inventory,catalog),...dataRoutes(catalog,exposedSchemas)}
