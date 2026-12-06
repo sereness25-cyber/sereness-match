@@ -503,6 +503,138 @@ const storageEvidenceAssertions = [
     "'expired signed URL'",'signed_url_denied_after_expiry'],
 ]
 
+
+
+function adapterInventory(inventory,catalog,exposedSchemas) {
+  const gate=read('server/verification.mjs').match(/actions\.has\(action\)\s*\|\|\s*\[([^\]]+)\]\.includes\(action\)/)
+  assert.ok(gate,'verification common MFA gate not found')
+  const additionalGateActions=[...gate[1].matchAll(/'([a-z-]+)'/g)].map(match=>match[1])
+  const legacyActions=new Set(Object.keys(inventory.http).filter(id=>id.startsWith('legacy:')&&!id.endsWith('/submit'))
+    .map(id=>id.split('/').at(-1)))
+  const http=Object.entries(inventory.http).map(([id,locations])=>{
+    const [mode,method,path]=id.split(':')
+    const action=path.split('/').at(-1)
+    const commonMfaGate=mode!=='photo' && (legacyActions.has(action)||additionalGateActions.includes(action))
+    const boundary=commonMfaGate?'common_administrator_gate':
+      path.endsWith('?evidence-read')?'post_fetch_administrator_gate':'operation_specific_review'
+    return {id,mode,method,path,locations,legacy:mode==='legacy',boundary,currentSessionGate:true}
+  })
+  const service=Object.entries(inventory.serviceCalls).map(([name,callSites])=>{
+    const signatures=catalog.functions.filter(row=>row.schema==='public'&&row.name===name)
+    assert.ok(signatures.length,'missing service signature: '+name)
+    return {name,callSites,signatures:signatures.map(row=>({
+      id:row.schema+'.'+name+'('+row.arguments+')',
+      exposedSchema:exposedSchemas.includes(row.schema),roles: {
+        anonymous:row.anon,authenticated:row.authenticated,service:row.service_role,
+      },acl:row.acl,settings:row.settings,definer:row.definer,
+    })),authorizationPathReview:signatures.length===1?'call_site_review_required':'overload_resolution_required'}
+  })
+  return {http,service,commonHttpGateCount:http.filter(item=>item.boundary==='common_administrator_gate').length}
+}
+
+
+const writeRestOperations = new Set(['INSERT','UPDATE','DELETE','UPSERT'])
+function restAcceptanceCases(routes) {
+  return routes.flatMap(route=>{
+    const cases=[]
+    const stage=writeRestOperations.has(route.operation)?stages.write:stages.boundary
+    const control=route.id+'@authorized_control'
+    const add=(condition,expected,checks,needsControl=false)=>cases.push({
+      id:route.id+'@'+condition, route:route.id,stage,condition,expected,checks,
+      control:needsControl?control:null,
+    })
+    const denial=['no_restricted_rows',...(writeRestOperations.has(route.operation)
+      ? ['target_rows_unchanged','related_rows_unchanged','no_unauthorized_audit_or_notification'] : [])]
+    if (['internal_schema','no_client_grant'].includes(route.classification)) {
+      const reason=route.classification==='internal_schema'?'schema_not_exposed':'client_grant_missing'
+      for(const role of ['anon','authenticated']) add(reason+':'+role,'deny',denial)
+    } else if (route.classification==='administrator_own_assignment_read') {
+      add('authorized_control','allow',['only_own_active_assignment'])
+      for(const condition of ['another_administrator','no_live_session','old_jwt','mfa_not_ready',
+        'inactive_administrator','recovery_authorization_only',...denyStates])
+        add(condition,'deny',denial,true)
+    } else if (route.classification.startsWith('member_')) {
+      add('authorized_control','allow',['only_policy_permitted_rows'])
+      add('outside_row_policy','deny',denial,true)
+      add('recovery_member_without_admin_privileges','allow',['only_policy_permitted_rows'],true)
+    }
+    return cases
+  })
+}
+
+function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence,adapters) {
+  const evidence=new Map(storageEvidence.entries.map(entry=>[entry.id,entry]))
+  const storage=matrix.storage.flatMap(route=>[...route.requiredCases,...route.signedUrlBoundary]
+    .map(({control,...item})=>({...item,controlFixture:control??null,route:route.id})))
+  const server=storageServerCases.map(({definition,assertions})=>({
+    ...definition,route:definition.id.split('@')[0],checks:assertions,
+  }))
+  const rest=restAcceptanceCases(matrix.rest)
+  const storageHttp=new Set(server.map(item=>item.route))
+  const http=adapters.http.filter(route=>route.boundary==='common_administrator_gate'&&!storageHttp.has(route.id))
+    .flatMap(route=>{
+      const control=route.id+'@authorized_fixture'
+      return [{id:control,route:route.id,stage:stages.boundary,condition:'authorized_fixture',
+        expected:'allow',checks:['valid_operation_fixture_reaches_operation']},
+      ...denyStates.map(state=>({id:route.id+'@recovery:'+state,route:route.id,stage:stages.boundary,
+        condition:state,expected:'deny',control,checks:['no_privileged_result','no_privileged_side_effect']}))]
+    })
+  const legacyDirect=['anonymous','member','administrator','recovering_administrator','insufficient_role'].map(actor=>({
+    id:legacyMfa.route+'@direct_denial:'+actor,route:legacyMfa.route,stage:stages.boundary,
+    condition:actor,expected:'deny',checks:['no_function_result','no_side_effect'],
+  }))
+
+  const browserExpected = {
+    request:'accepted request enters recovery-only UI',
+    recovery_navigation:'recovery-only UI is accessible from a valid recovery context',
+    direct_url:'ordinary administration stays inaccessible by direct URL',
+    other_tab:'another tab cannot continue ordinary administration during recovery',
+    reload:'reload restores only the allowed recovery context',
+    stale_view:'stale controls cannot submit ordinary privileged operations',
+    back:'back navigation does not restore privileged controls or protected data',
+    revoked:'session revocation removes access and clears protected views',
+    restored:'new session and new MFA are required before normal administration resumes',
+    cache:'protected cached views are not shown to recovery-only users',
+  }
+  const browser=matrix.cases.filter(item=>item.id.startsWith('browser:')).map(item=>{
+    const scenario=item.id.split(':')[1]
+    assert.ok(browserExpected[scenario],'browser acceptance expectation missing: '+scenario)
+    return {id:item.id,route:'administration-ui',stage:stages.browser,condition:scenario,
+      expected:'state_isolation',checks:[browserExpected[scenario]]}
+  })
+
+  const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
+    ...Object.keys(inventory.http),legacyMfa.route,'administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser].map(item=>{
+    const linked=evidence.get(item.id)?.assertions??[]
+    return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
+      execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
+      acceptance:'unassessed'}
+  })
+  const ids=new Map(definitions.map(item=>[item.id,item]))
+  assert.equal(ids.size,definitions.length,'duplicate acceptance case ID')
+  for(const entry of definitions){
+    assert.ok(routeIds.has(entry.route),'acceptance case references unknown route: '+entry.id)
+    assert.ok(Object.values(stages).includes(entry.stage),'acceptance case missing valid stage: '+entry.id)
+    if(entry.control) assert.ok(ids.get(entry.control)?.expected==='allow','invalid acceptance control: '+entry.id)
+  }
+  const byStage=Object.fromEntries(Object.values(stages).map(stage=>[
+    stage,definitions.filter(item=>item.stage===stage).length,
+  ]))
+  assert.equal(Object.values(byStage).reduce((sum,count)=>sum+count,0),definitions.length,'acceptance stage totals')
+  return {definitions,byStage,coverage:{
+    finalizedRequiredTotal:null,
+    defined:definitions.length,
+    storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,
+    partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
+    withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
+    unassessed:definitions.length,
+    pendingCandidateClassification:matrix.cases.length,
+    restRowsWithoutCases:matrix.rest.filter(route=>!rest.some(item=>item.route===route.id)).map(item=>item.id),
+  }}
+}
+
+
 function documentCleanupOrder(source) {
   const markers=["await call('reserve'",'storage.upload(reserved.path',"await call('finalize'",
     "if (await call('cancel', {}, reserved.request, reserved.document))",
@@ -697,6 +829,15 @@ if(process.env.LOCAL_DB_URL){
   assert.throws(()=>classifyStorageRoutes(missingStoragePolicy),/Storage restrictive policy drift/)
   const storageServerCases=storageServerCaseIndex(liveMatrix.storage,inventory)
   const storageEvidence=storageEvidenceRegister(liveMatrix,storageServerCases)
+  const adapters=adapterInventory(inventory,catalog,exposedSchemas)
+  const acceptance=inventoryAcceptance(liveMatrix,inventory,storageServerCases,storageEvidence,adapters)
+  const duplicateRest={...liveMatrix,rest:[...liveMatrix.rest,liveMatrix.rest[0]]}
+  assert.throws(()=>inventoryAcceptance(duplicateRest,inventory,storageServerCases,storageEvidence,adapters),
+    /duplicate acceptance case ID/)
+  const unknownHttpCase=structuredClone(storageServerCases)
+  unknownHttpCase[0].definition.id='unregistered-http@case'
+  assert.throws(()=>inventoryAcceptance(liveMatrix,inventory,unknownHttpCase,storageEvidence,adapters),
+    /acceptance case references unknown route/)
   const cleanupSource=read('server/verification.mjs')
   assert.throws(()=>documentCleanupOrder(cleanupSource.replace("if (await call('cancel', {}, reserved.request, reserved.document))", 'if (true)')),
     /document cleanup order changed/)
@@ -705,6 +846,6 @@ if(process.env.LOCAL_DB_URL){
   assert.throws(()=>storageServerCaseIndex(invalidStorage,inventory),/unknown HTTP route/)
   const repeatedCatalog=query(catalogSql)
   assert.deepEqual({...generate(inventory,repeatedCatalog),...dataRoutes(repeatedCatalog,exposedSchemas)},liveMatrix,'live case generation is reproducible')
-  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:{...liveMatrix,storageServerCases,storageEvidence},reconciliation}))writeFileSync(result+name+'.json',json(data))
+  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:{...liveMatrix,storageServerCases,storageEvidence,acceptance,adapters},reconciliation}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')
