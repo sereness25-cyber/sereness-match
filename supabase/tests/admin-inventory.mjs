@@ -612,9 +612,33 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
       expected:'state_isolation',checks:[browserExpected[scenario]]}
   })
 
+
+  const wrapperControl=legacyMfa.caller+'@recovery-wrapper:normal'
+  const legacyWrapper=['normal',...denyStates].map(state=>({
+    id:legacyMfa.caller+'@recovery-wrapper:'+state,route:legacyMfa.caller,
+    stage:stages.boundary,condition:state,expected:state==='normal'?'allow':'deny',
+    control:state==='normal'?null:wrapperControl,
+    checks:[state==='normal'?'readiness_true_for_current_aal2_administrator':'readiness_false_despite_current_aal2',
+      'no_session_or_factor_mutation'],
+  }))
+  const serviceDirectDenials=adapters.service.flatMap(group=>group.signatures
+    .filter(signature=>signature.roles.service&&!signature.roles.anonymous&&!signature.roles.authenticated)
+    .flatMap(signature=>['anon','authenticated'].map(role=>({
+      id:signature.id+'@service_boundary:'+role,route:signature.id,stage:stages.boundary,
+      condition:'client_role:'+role,expected:'deny',
+      checks:['no_privileged_result','no_unauthorized_business_mutation'],
+    }))))
+  const finalRegression=[
+    ['auth_recovery','previous and re-enrolled sessions follow the full recovery boundary'],
+    ['database_acl','clean and forward catalogs agree on protected routes and privileges'],
+    ['storage_http','service boundaries and rejected operations preserve protected data'],
+    ['browser_recovery','browser isolation passes on the final commit'],
+  ].map(([scenario,check])=>({id:'regression:'+scenario,route:'final-regression',stage:stages.regression,
+    condition:'final_commit_isolated_ci',expected:'regression_pass',checks:[check]}))
+
   const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
-    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),legacyMfa.route,'administration-ui'])
-  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases].map(item=>{
+    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression].map(item=>{
     const linked=evidence.get(item.id)?.assertions??item.historicalEvidence??[]
     return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
       execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
@@ -633,20 +657,61 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   assert.equal(Object.values(byStage).reduce((sum,count)=>sum+count,0),definitions.length,'acceptance stage totals')
   const candidateDecisions=matrix.cases.map(item=>{
     const mapped=ids.get(item.id)??ids.get(item.route+(item.state==='normal'?'@authorized_fixture':'@recovery:'+item.state))
-    return {id:item.id,definedCase:mapped?.id??null,
-      classification:mapped?'defined':'route_specific_review_required'}
+    const wrapper=item.route===legacyMfa.route?ids.get(legacyMfa.caller+'@recovery-wrapper:'+item.state):null
+    return {id:item.id,definedCase:mapped?.id??wrapper?.id??null,
+      classification:mapped?'defined':wrapper?'legacy_wrapper_coverage':'route_specific_review_required'}
   })
   const pendingCandidateClassification=candidateDecisions.filter(item=>!item.definedCase).length
   return {definitions,byStage,candidateDecisions,coverage:{
     finalizedRequiredTotal:null,
     defined:definitions.length,
-    storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,
+    storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,legacyWrapper:legacyWrapper.length,
+    serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
     partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
     withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
     unassessed:definitions.length,
     pendingCandidateClassification,
     restRowsWithoutCases:matrix.rest.filter(route=>!rest.some(item=>item.route===route.id)).map(item=>item.id),
   }}
+}
+
+
+
+function candidateReviewLedger(matrix,inventory,adapters,catalog,reconciliation,acceptance) {
+  const decisions=new Map(acceptance.candidateDecisions.map(item=>[item.id,item]))
+  const functions=new Map(catalog.functions.map(row=>[row.schema+'.'+row.name+'('+row.arguments+')',row]))
+  const http=new Map(adapters.http.map(item=>[item.id,item]))
+  const serviceIds=new Set(adapters.service.flatMap(item=>item.signatures.map(signature=>signature.id)))
+  const added=new Map(reconciliation.liveOnly.map(item=>[item.id,item]))
+  const work=matrix.cases.filter(item=>!decisions.get(item.id)?.definedCase).map(item=>{
+    const route=http.get(item.route)
+    const rpc=functions.get(item.route)
+    assert.ok(route||rpc,'unresolved candidate route missing from source and catalog: '+item.id)
+    const catalogName=rpc?rpc.schema+'.'+rpc.name:null
+    const source=route?.locations??inventory.functions[retired[catalogName]??catalogName]
+    assert.ok(source?.length,'unresolved candidate has no source location: '+item.id)
+    const basis=added.get(item.id)
+    const cannotExecuteDirectly=rpc&&!rpc.anon&&!rpc.authenticated
+    const primaryReason=route?'http_operation_conditions':
+      basis?'legacy_wrapper_path':
+      serviceIds.has(item.route)?'service_call_authorization':
+      cannotExecuteDirectly?'indirect_reachability':
+      'rpc_role_and_operation_conditions'
+    const relatedReasons=item.state==='normal'?['positive_control','side_effects']:
+      ['recovery_state_conditions','denial_side_effects']
+    return {
+      id:item.id,route:item.route,state:item.state,kind:route?'http':'rpc',source,
+      catalogEvidence:rpc??null,primaryReason,relatedReasons,
+      existingTrialIds:acceptance.definitions.filter(test=>test.route===item.route).map(test=>test.id),
+      proposedStage:item.stage,status:'requires_route_specific_review',
+    }
+  })
+  assert.equal(new Set(work.map(item=>item.id)).size,work.length,'duplicate unresolved candidate')
+  assert.equal(work.length,acceptance.coverage.pendingCandidateClassification,'unresolved candidate totals differ')
+  const byReason={}
+  for(const {primaryReason} of work) byReason[primaryReason]=(byReason[primaryReason]??0)+1
+  assert.equal(Object.values(byReason).reduce((sum,count)=>sum+count,0),work.length,'candidate reason totals differ')
+  return {work,byReason,total:work.length}
 }
 
 
@@ -846,6 +911,7 @@ if(process.env.LOCAL_DB_URL){
   const storageEvidence=storageEvidenceRegister(liveMatrix,storageServerCases)
   const adapters=adapterInventory(inventory,catalog,exposedSchemas)
   const acceptance=inventoryAcceptance(liveMatrix,inventory,storageServerCases,storageEvidence,adapters)
+  const candidateReview=candidateReviewLedger(liveMatrix,inventory,adapters,catalog,reconciliation,acceptance)
   const duplicateRest={...liveMatrix,rest:[...liveMatrix.rest,liveMatrix.rest[0]]}
   assert.throws(()=>inventoryAcceptance(duplicateRest,inventory,storageServerCases,storageEvidence,adapters),
     /duplicate acceptance case ID/)
@@ -861,6 +927,6 @@ if(process.env.LOCAL_DB_URL){
   assert.throws(()=>storageServerCaseIndex(invalidStorage,inventory),/unknown HTTP route/)
   const repeatedCatalog=query(catalogSql)
   assert.deepEqual({...generate(inventory,repeatedCatalog),...dataRoutes(repeatedCatalog,exposedSchemas)},liveMatrix,'live case generation is reproducible')
-  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:{...liveMatrix,storageServerCases,storageEvidence,acceptance,adapters},reconciliation}))writeFileSync(result+name+'.json',json(data))
+  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:{...liveMatrix,storageServerCases,storageEvidence,acceptance,adapters,candidateReview},reconciliation}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')
