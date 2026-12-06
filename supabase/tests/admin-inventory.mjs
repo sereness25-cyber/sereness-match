@@ -294,6 +294,48 @@ const storageMutationChecks = {
   remove:['source_present','original_hash_unchanged'],
 }
 
+const storageServerControls = {
+  'profile-photos': {
+    download:[['member_photo_download',["call('download'"]],['report_source_copy',["rpc('begin_photo_report'"]]],
+    upload:[['member_photo_upload',["call('reserve'","call('finalize'"]]],
+    remove:[['member_photo_removal',["call('retire'","call('cleanup'"]]],
+  },
+  'verification-documents': {
+    download:[['workspace_document_view',["authorizeDocument('verification.view')","rpc('check_verification_view'"]]],
+    upload:[['member_document_submission',["storage.upload(reserved.path"]]],
+    remove:[['workspace_document_delete',["authorizeDocument('verification.delete')","call('delete_result'"]],
+      ['legacy_document_delete',["requireData(await call('delete'"]]],
+    createSignedUrl:[['legacy_document_sign',["call('authorize_sign'","call('sign_result'"]]],
+  },
+  'report-photo-evidence': {
+    download:[['administrator_evidence_download',["rpc('authorize_photo_evidence'","rpc('admin_mfa_session_ready'"]],
+      ['report_destination_integrity',["rpc('claim_photo_evidence'","rpc('finish_photo_evidence'"]]],
+    upload:[['report_destination_creation',["rpc('claim_photo_evidence'","rpc('finish_photo_evidence'"]]],
+    remove:[['orphan_recovery',["rpc('claim_safety_orphan'","rpc('finish_safety_orphan'"]]],
+  },
+  'safety-case-attachments': {
+    download:[['administrator_attachment_read',['authorize_attachment_read','complete_attachment_read']],
+      ['member_attachment_read',['read_my_safety_attachment']],['duplicate_upload_check',['attachments.download(id)']]],
+    upload:[['member_case_attachment_upload',["rpc('prepare_safety_attachment'","rpc('finish_safety_attachment'"]]],
+    remove:[['orphan_recovery',["rpc('claim_safety_orphan'","rpc('finish_safety_orphan'"]]],
+  },
+}
+
+function storageServerEvidence(bucket,operation,source) {
+  const entries=storageServerControls[bucket][operation]
+  assert.ok(entries?.length,'Storage service operation has no recorded controls: '+bucket+':'+operation)
+  const contents=read(source)
+  return entries.map(([use,markers])=>({
+    use,
+    controls:markers.map(marker=>{
+      const offset=contents.indexOf(marker)
+      assert.ok(offset>=0,'Storage handler control changed: '+source+' '+marker)
+      return {marker,line:contents.slice(0,offset).split('\n').length}
+    }),
+    verification:'source_reference_only',
+  }))
+}
+
 function storageDirectRule(bucket, table, policies) {
   const name = storageExclusions[bucket]?.[table]
   if (!name) {
@@ -329,6 +371,7 @@ function classifyStorageRoutes(catalog) {
           ? 'server/verification.mjs' : handler[0],
         credential:'service_role',
       } : null
+      if (server) server.uses=storageServerEvidence(bucket.id,operation,server.source)
       const denialChecks=['no_protected_data',...(storageMutationChecks[operation] ?? []),
         ...(operation==='createSignedUrl' ? ['no_new_signed_url'] : [])]
       const requiredCases=direct.classification==='direct_client_denial' ? ['anon','authenticated'].map(role=>({
@@ -355,7 +398,19 @@ function dataRoutes(catalog, schemas) {
   const storage = classifyStorageRoutes(catalog)
   const ids = [...rest, ...storage].map(route => route.id)
   assert.equal(new Set(ids).size, ids.length, 'duplicate data route ID')
-  return {rest, storage}
+  const definitions=storage.flatMap(route=>[...route.requiredCases,...route.signedUrlBoundary])
+  assert.equal(new Set(definitions.map(item=>item.id)).size,definitions.length,'duplicate Storage case ID')
+  const byStage={}
+  for(const {stage} of definitions) byStage[stage]=(byStage[stage]??0)+1
+  return {rest,storage,storageSummary:{
+    operationRows:storage.length,
+    directClientDenialRows:storage.filter(route=>route.direct.classification==='direct_client_denial').length,
+    pendingDirectPolicyRows:storage.filter(route=>route.direct.classification==='policy_review_required').length,
+    directCaseDefinitions:storage.flatMap(route=>route.requiredCases).length,
+    legacyBoundaryDefinitions:storage.flatMap(route=>route.signedUrlBoundary).length,
+    referencedServerUses:storage.flatMap(route=>route.server?.uses??[]).length,
+    byStage,
+  }}
 }
 
 function compareCatalog(inventory,catalog){
