@@ -1723,43 +1723,67 @@
     "review:POST:/api/verification/assign": [
       {
         "file": "server/verification.mjs",
-        "line": 1
+        "line": 90
       }
     ],
     "review:POST:/api/verification/audit": [
       {
         "file": "server/verification.mjs",
-        "line": 1
+        "line": 90
       }
     ],
     "review:POST:/api/verification/delete": [
       {
         "file": "server/verification.mjs",
-        "line": 1
+        "line": 90
       }
     ],
     "review:POST:/api/verification/submit": [
       {
         "file": "server/verification.mjs",
-        "line": 1
+        "line": 176
       }
     ],
     "legacy:POST:/api/verification/submit": [
       {
         "file": "server/verification.mjs",
-        "line": 1
+        "line": 176
       }
     ],
     "photo:POST:/api/profile-photos?evidence-read": [
       {
         "file": "server/profile-photos.mjs",
-        "line": 1
+        "line": 43
       }
     ],
     "photo:POST:/api/profile-photos?report": [
       {
         "file": "server/profile-photos.mjs",
-        "line": 1
+        "line": 56
+      }
+    ],
+    "photo:GET:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 103
+      }
+    ],
+    "photo:DELETE:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 110
+      }
+    ],
+    "photo:PUT:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 115
+      }
+    ],
+    "photo:POST:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 122
       }
     ]
   },
@@ -1914,6 +1938,140 @@
       {
         "file": "server/verification.mjs",
         "line": 296
+      }
+    ]
+  },
+  "dispatchConditions": {
+    "attachment-upload": [
+      {
+        "file": "server/verification.mjs",
+        "line": 125
+      },
+      {
+        "file": "server/verification.mjs",
+        "line": 127
+      }
+    ],
+    "attachment-read": [
+      {
+        "file": "server/verification.mjs",
+        "line": 125
+      }
+    ],
+    "submit": [
+      {
+        "file": "server/verification.mjs",
+        "line": 176
+      }
+    ],
+    "assign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 217
+      }
+    ],
+    "mfa-recovery-execute": [
+      {
+        "file": "server/verification.mjs",
+        "line": 219
+      }
+    ],
+    "mfa-remove": [
+      {
+        "file": "server/verification.mjs",
+        "line": 239
+      }
+    ],
+    "orphan-recover": [
+      {
+        "file": "server/verification.mjs",
+        "line": 255
+      }
+    ],
+    "view": [
+      {
+        "file": "server/verification.mjs",
+        "line": 278
+      }
+    ],
+    "sign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 303
+      }
+    ],
+    "delete": [
+      {
+        "file": "server/verification.mjs",
+        "line": 309
+      }
+    ]
+  },
+  "serviceCalls": {
+    "verification_action": [
+      {
+        "file": "server/verification.mjs",
+        "line": 108
+      }
+    ],
+    "verification_workspace": [
+      {
+        "file": "server/verification.mjs",
+        "line": 119
+      }
+    ],
+    "finish_safety_attachment": [
+      {
+        "file": "server/verification.mjs",
+        "line": 147
+      }
+    ],
+    "record_safety_attachment_download": [
+      {
+        "file": "server/verification.mjs",
+        "line": 169
+      }
+    ],
+    "admin_mfa_recovery_auth_work": [
+      {
+        "file": "server/verification.mjs",
+        "line": 227
+      }
+    ],
+    "finish_admin_mfa_recovery_work": [
+      {
+        "file": "server/verification.mjs",
+        "line": 235
+      }
+    ],
+    "complete_admin_mfa_removal": [
+      {
+        "file": "server/verification.mjs",
+        "line": 251
+      }
+    ],
+    "finish_safety_orphan": [
+      {
+        "file": "server/verification.mjs",
+        "line": 265
+      }
+    ],
+    "claim_photo_evidence": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 63
+      }
+    ],
+    "finish_photo_evidence": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 69
+      }
+    ],
+    "profile_photo_action": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 95
       }
     ]
   }

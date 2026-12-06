@@ -18,13 +18,12 @@ const identities=['authorized','anonymous','member','no_permission','unassigned'
   'insufficient_aal','revoked_session','old_jwt','old_refresh','other_device','recovery_token_only']
 const tokenConditions=['valid','absent','before_expiry','at_expiry','after_expiry','consumed','revoked','wrong_admin','wrong_case',
   'wrong_session','wrong_action','wrong_stage','modified','after_cancel','after_deny','after_completion','after_reactivation']
-const photoOperations=['evidence-read','report']
 
-function source(){
-  const functions={},relations={},policies={},buckets={},http={},rpcCalls={}
+function source(readSource=read){
+  const functions={},relations={},policies={},buckets={},http={},rpcCalls={},dispatchConditions={},serviceCalls={},workspaceExceptions={}
   const register=(map,id,file,line)=>{(map[id]??=[]).push({file,line})}
   const scan=(file,pattern,map,identify)=>{
-    const content=read(file)
+    const content=readSource(file)
     for(const match of content.matchAll(pattern))
       register(map,identify(match),file,content.slice(0,match.index).split('\n').length)
   }
@@ -36,7 +35,7 @@ function source(){
     scan(file,/insert into storage\.buckets\s*\([^;]*?\)\s*values\s*\(\s*'([^']+)'/gi,buckets,m=>m[1])
   }
   const file=modes.review[1]
-  const routes=read(file)
+  const routes=readSource(file)
   for(const [name,mode] of [['workspaceActions','review'],['actions','legacy']]){
     const pattern=new RegExp('const '+name+' = new Set\\(\\[([^\\]]+)\\]\\)')
     const found=routes.match(pattern)
@@ -44,16 +43,32 @@ function source(){
     for(const m of found[1].matchAll(/'([^']+)'/g))
       register(http,mode+':POST:/api/verification/'+m[1],file,routes.slice(0,found.index).split('\n').length)
   }
-  for(const name of ['assign','audit','delete','submit'])
-    register(http,'review:POST:/api/verification/'+name,file,1)
-  register(http,'legacy:POST:/api/verification/submit',file,1)
-  for(const operation of photoOperations)
-    register(http,'photo:POST:/api/profile-photos?'+operation,modes.photo[1],1)
+  // The compatibility endpoint and workspace share a handler but have different dispatch modes.
+  scan(file, /\baction\s*===\s*(['"])([a-z-]+)\1/g, dispatchConditions, m=>m[2])
+  scan(file, /workspaceActions\.has\(action\)\s*\|\|\s*\[([^\]]+)\]\.includes\(action\)/g,
+    workspaceExceptions, m=>m[1])
+  for(const [list, locations] of Object.entries(workspaceExceptions)){
+    for(const m of list.matchAll(/'([a-z-]+)'/g))
+      for(const {line} of locations) register(http,'review:POST:/api/verification/'+m[1],file,line)
+  }
+  assert.ok(dispatchConditions.submit,'shared verification submit dispatch')
+  for(const {line} of dispatchConditions.submit){
+    register(http,'review:POST:/api/verification/submit',file,line)
+    register(http,'legacy:POST:/api/verification/submit',file,line)
+  }
+  const photoFile=modes.photo[1]
+  scan(photoFile, /request\.method\s*===\s*'([A-Z]+)'[^\n]*?searchParams\.has\('([a-z-]+)'\)/g,
+    http,m=>'photo:'+m[1]+':/api/profile-photos?'+m[2])
+  scan(photoFile, /request\.method\s*===\s*'(GET|DELETE|PUT)'/g,http,m=>'photo:'+m[1]+':/api/profile-photos')
+  scan(photoFile, /request\.method\s*!==\s*'POST'/g,http,()=> 'photo:POST:/api/profile-photos')
+  for (const serverFile of [file,photoFile]){
+    scan(serverFile, /\bserver\.rpc\(\s*['"]([a-z0-9_]+)['"]/g,serviceCalls,m=>m[1])
+  }
   for(const dir of ['admin','server']){
     for(const name of readdirSync(root+dir).filter(n=>/\.(ts|mjs)$/.test(n)).sort())
       scan(dir+'/'+name,/\.rpc\(\s*['"]([a-z0-9_]+)['"]/g,rpcCalls,m=>m[1])
   }
-  return {functions,relations,policies,buckets,http,rpcCalls}
+  return {functions,relations,policies,buckets,http,rpcCalls,dispatchConditions,serviceCalls}
 }
 
 const retired={
@@ -181,6 +196,11 @@ function compareCatalog(inventory,catalog){
     if(!inventory.policies[id])missing.push('policy:'+id)
   }
   assert.deepEqual(missing,[],'live catalog objects without a migration source')
+  for(const [name, locations] of Object.entries(inventory.serviceCalls)){
+    const matches=catalog.functions.filter(row=>row.name===name&&row.schema==='public'&&row.service_role)
+    assert.ok(matches.length, 'service RPC missing from the exposed catalog: '+name)
+    for(const {file,line} of locations) assert.ok(read(file).split('\n')[line-1].includes(name))
+  }
   const stateCheck=catalog.recovery_constraints.find(check=>check.includes('state = ANY'))
   assert.ok(stateCheck,'live recovery state check')
   assert.deepEqual(sorted([...stateCheck.matchAll(/'([a-z_]+)'::text/g)].map(m=>m[1])),
@@ -193,6 +213,13 @@ function validateMatrix(value,expected){
 }
 
 const inventory=source()
+const withoutHttp=structuredClone(inventory)
+  delete withoutHttp.http[Object.keys(withoutHttp.http)[0]]
+  assert.throws(()=>assert.deepEqual(inventory,withoutHttp,'HTTP inventory drift'),/HTTP inventory drift/)
+  const changedHttp=source(file=>file===modes.review[1]
+    ? read(file).replace("new Set(['status'", "new Set(['a1-fixture','status'") : read(file))
+  assert.ok(changedHttp.http['review:POST:/api/verification/a1-fixture'])
+  assert.throws(()=>assert.deepEqual(changedHttp,inventory,'HTTP inventory drift'),/HTTP inventory drift/)
 const matrix=generate(inventory)
 assert.deepEqual(generate(source()),matrix,'reproducible case generation')
 validateMatrix(matrix,generate(inventory))
