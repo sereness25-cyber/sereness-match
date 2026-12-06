@@ -93,6 +93,80 @@ function generate(inventory,catalog){
       previousCommitCases:cases.filter(item=>item.execution==='previous_commit_pass').length}}
 }
 
+
+function classifyDataRoutes(catalog, exposedSchemas) {
+  const rest = catalog.relations.flatMap(relation => {
+    const target = relation.schema + '.' + relation.name
+    const policies = (catalog.policies ?? []).filter(policy =>
+      policy.schemaname === relation.schema && policy.tablename === relation.name)
+    return ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT'].map(operation => {
+      const requirements = operation === 'UPSERT' ? ['INSERT', 'UPDATE'] : [operation]
+      const policyCommands = operation === 'UPSERT' ? ['INSERT', 'UPDATE', 'SELECT'] : [operation, 'SELECT']
+      const exposed = exposedSchemas.includes(relation.schema)
+      const grants = Object.fromEntries(['anon', 'authenticated'].map(role => [role,
+        requirements.every(cmd => relation.operations[cmd][role] ||
+          relation.operations[cmd][role + '_columns'] === true),
+      ]))
+      return {
+        id: 'rest:' + target + ':' + operation, target, operation, exposed, grants,
+        rls: relation.relrowsecurity, forcedRls: relation.relforcerowsecurity,
+        policies: policies.filter(policy => policy.cmd === 'ALL' || policyCommands.includes(policy.cmd)),
+        classification: !exposed ? 'internal_schema' :
+          !grants.anon && !grants.authenticated ? 'no_client_grant' : 'policy_review_required',
+      }
+    })
+  })
+  return rest
+}
+
+
+const storageHandlers = {
+  'profile-photos': ['server/profile-photos.mjs', ['download', 'upload', 'remove']],
+  'verification-documents': ['server/verification.mjs', ['download', 'upload', 'remove', 'createSignedUrl']],
+  'report-photo-evidence': ['server/profile-photos.mjs', ['download', 'upload', 'remove']],
+  'safety-case-attachments': ['server/verification.mjs', ['download', 'upload', 'remove']],
+}
+const storageOperations = {
+  listBuckets: ['buckets', ['SELECT']],
+  list: ['objects', ['SELECT']],
+  download: ['objects', ['SELECT']],
+  upload: ['objects', ['INSERT']],
+  update: ['objects', ['SELECT', 'UPDATE']],
+  move: ['objects', ['SELECT', 'UPDATE']],
+  copy: ['objects', ['SELECT', 'INSERT']],
+  remove: ['objects', ['SELECT', 'DELETE']],
+  createSignedUrl: ['objects', ['SELECT']],
+}
+
+function classifyStorageRoutes(catalog) {
+  return catalog.buckets.flatMap(bucket => {
+    const handler = storageHandlers[bucket.id]
+    assert.ok(handler, 'storage handler review missing for ' + bucket.id)
+    return Object.entries(storageOperations).map(([operation, [table, commands]]) => ({
+      id: 'storage:' + bucket.id + ':' + operation,
+      bucket: bucket.id,
+      operation,
+      publicBucket: bucket.public,
+      candidatePolicies: (catalog.policies ?? []).filter(policy =>
+        policy.schemaname === 'storage' && policy.tablename === table &&
+        (policy.cmd === 'ALL' || commands.includes(policy.cmd))),
+      server: handler[1].includes(operation) ? {
+        source: operation === 'remove' && ['report-photo-evidence', 'safety-case-attachments'].includes(bucket.id)
+          ? 'server/verification.mjs' : handler[0],
+        credential: 'service_role',
+      } : null,
+    }))
+  })
+}
+
+function dataRoutes(catalog, schemas) {
+  const rest = classifyDataRoutes(catalog, schemas)
+  const storage = classifyStorageRoutes(catalog)
+  const ids = [...rest, ...storage].map(route => route.id)
+  assert.equal(new Set(ids).size, ids.length, 'duplicate data route ID')
+  return {rest, storage}
+}
+
 function compareCatalog(inventory,catalog){
   const missing=[]
   for(const [key,rows] of [['functions',catalog.functions],['relations',catalog.relations]]){
@@ -153,9 +227,10 @@ if(process.env.LOCAL_DB_URL){
   assert.deepEqual(query(catalogSql),catalog,'catalog stable after negative fixture rollback')
   const result=root+'admin-inventory-results/'
   mkdirSync(result,{recursive:true})
-  const liveMatrix=generate(inventory,catalog)
+  const liveMatrix={...generate(inventory,catalog),...dataRoutes(catalog,exposedSchemas)}
   assert.equal(new Set(liveMatrix.cases.map(item=>item.id)).size,liveMatrix.cases.length)
-  assert.deepEqual(generate(inventory,query(catalogSql)),liveMatrix,'live case generation is reproducible')
+  const repeatedCatalog=query(catalogSql)
+  assert.deepEqual({...generate(inventory,repeatedCatalog),...dataRoutes(repeatedCatalog,exposedSchemas)},liveMatrix,'live case generation is reproducible')
   for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:liveMatrix}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')
