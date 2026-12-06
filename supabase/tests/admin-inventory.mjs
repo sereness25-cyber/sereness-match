@@ -133,6 +133,55 @@ function generate(inventory,catalog){
 }
 
 
+const legacyMfa = {
+  route:'public.admin_mfa_session_ready_before_recovery()',
+  caller:'public.admin_mfa_session_ready()',
+  source:'supabase/migrations/20261205070000_admin_mfa_recovery.sql',
+}
+
+function reconcileCandidates(sourceMatrix, liveMatrix, catalog, exposedSchemas) {
+  const sourceRoutes = new Set(sourceMatrix.candidateRoutes)
+  const matches = new Map()
+  for (const route of liveMatrix.candidateRoutes) {
+    const name = route.startsWith('public.') ? route.split('(')[0] : route
+    if (!sourceRoutes.has(name)) continue
+    assert.ok(!matches.has(name), 'ambiguous source route signatures: ' + name)
+    matches.set(name, route)
+  }
+
+  const liveCases = new Map(liveMatrix.cases.map(item => [item.id, item]))
+  const paired = sourceMatrix.cases.map(item => {
+    const liveId = item.route === null ? item.id : matches.get(item.route) + '@' + item.state
+    const live = liveCases.get(liveId)
+    assert.ok(live, 'missing live counterpart: ' + item.id)
+    assert.deepEqual({...live,id:item.id,route:item.route},item,'candidate definition drift: '+item.id)
+    liveCases.delete(liveId)
+    return {sourceId:item.id,liveId}
+  })
+
+  const expected = ['normal',...denyStates].map(state=>legacyMfa.route+'@'+state).sort()
+  assert.deepEqual([...liveCases.keys()].sort(), expected, 'unclassified live-only candidates')
+  const legacy = catalog.functions.find(row=>row.schema+'.'+row.name+'('+row.arguments+')'===legacyMfa.route)
+  assert.ok(legacy?.definer && legacy.anon===false && legacy.authenticated===false && legacy.service_role===false,
+    'legacy MFA client execution or definer attributes drifted')
+  const migration = read(legacyMfa.source)
+  const revocation = 'revoke all on function '+legacyMfa.route+' from public,anon,authenticated,service_role;'
+  const wrapper = 'select not member_private.recovery_blocks_admin(auth.uid()) and '+legacyMfa.route
+  assert.ok(migration.includes(revocation) && migration.includes(wrapper),'legacy MFA source boundary drifted')
+  return {
+    paired,
+    liveOnly: [...liveCases.values()].map(item=>({
+      id:item.id, state:item.state, classification:'internal_privileged',
+      directClientExecution:false, exposedSchema:exposedSchemas.includes(legacy.schema),
+      function:legacy, caller:legacyMfa.caller, source:legacyMfa.source,
+      revokeLine:migration.slice(0,migration.indexOf(revocation)).split('\n').length,
+      callerLine:migration.slice(0,migration.indexOf(wrapper)).split('\n').length,
+      requiredCoverage:['direct_execution_denial','wrapper_recovery_state_isolation'],
+    })),
+    totals:{source:sourceMatrix.cases.length,live:liveMatrix.cases.length,paired:paired.length,
+      liveOnly:liveCases.size},
+  }
+}
 function classifyDataRoutes(catalog, exposedSchemas) {
   const rest = catalog.relations.flatMap(relation => {
     const target = relation.schema + '.' + relation.name
@@ -329,8 +378,14 @@ if(process.env.LOCAL_DB_URL){
   mkdirSync(result,{recursive:true})
   const liveMatrix={...generate(inventory,catalog),...dataRoutes(catalog,exposedSchemas)}
   assert.equal(new Set(liveMatrix.cases.map(item=>item.id)).size,liveMatrix.cases.length)
+  const reconciliation = reconcileCandidates(matrix,liveMatrix,catalog,exposedSchemas)
+  const withoutLegacyCase={...liveMatrix,cases:liveMatrix.cases.filter(item=>item.id!==legacyMfa.route+'@normal')}
+  assert.throws(()=>reconcileCandidates(matrix,withoutLegacyCase,catalog,exposedSchemas),/unclassified live-only candidates/)
+  const changedLegacy=structuredClone(catalog)
+  changedLegacy.functions.find(row=>row.name==='admin_mfa_session_ready_before_recovery').authenticated=true
+  assert.throws(()=>reconcileCandidates(matrix,liveMatrix,changedLegacy,exposedSchemas),/legacy MFA client execution/)
   const repeatedCatalog=query(catalogSql)
   assert.deepEqual({...generate(inventory,repeatedCatalog),...dataRoutes(repeatedCatalog,exposedSchemas)},liveMatrix,'live case generation is reproducible')
-  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:liveMatrix}))writeFileSync(result+name+'.json',json(data))
+  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:liveMatrix,reconciliation}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')
