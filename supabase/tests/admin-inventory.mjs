@@ -602,6 +602,36 @@ function reportRpcDefinitions(matrix,inventory) {
 }
 
 
+
+const reviewedMemberReads = {
+  get_my_report_history:['settings_actor()','reporter_id=actor','own_report_history_only'],
+  get_my_support_inquiries:['settings_actor()','i.owner_id=actor','own_inquiries_and_replies_only'],
+  get_my_safety_notices:['settings_actor()','member_id=actor','own_member_visible_notices_only'],
+  list_my_safety_attachments:['attachment_owner(','owner_id=actor','own_ready_attachment_metadata_only'],
+  read_my_safety_attachment:['attachment_owner(','owner_id=auth.uid()','own_ready_attachment_integrity_metadata_only'],
+  member_verification_badges:['read_member_profile(target) is not null','a.id=target','visible_target_badges_only'],
+}
+
+function memberReadDefinitions(matrix,inventory) {
+  return matrix.cases.filter(item=>item.route?.startsWith('public.') &&
+    Object.hasOwn(reviewedMemberReads,item.route.slice(7).split('(')[0])).map(item=>{
+    const name=item.route.slice(7).split('(')[0]
+    const [gate,predicate,projection]=reviewedMemberReads[name]
+    const source=inventory.functions['public.'+name].at(-1)
+    const body=read(source.file).split('\n').slice(source.line-1).join('\n').split(/\n\$\$;/)[0]
+    assert.ok(body.includes(gate)&&body.includes(predicate),'reviewed member RPC predicate changed: '+name)
+    return {
+      id:item.id,route:item.route,stage:stages.boundary,condition:item.state,
+      expected:'allow',control:item.state==='normal'?null:item.route+'@normal',
+      prerequisites:['otherwise_eligible_member','live_auth_session','valid_owner_or_visible_target_fixture',
+        ...(item.state==='normal'?[]:['recovery_state_without_member_session_revocation'])],
+      checks:[projection,'no_administrator_projection','no_business_mutation'],
+      gateSource:[source],
+    }
+  })
+}
+
+
 function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence,adapters) {
   const evidence=new Map(storageEvidence.entries.map(entry=>[entry.id,entry]))
   const storage=matrix.storage.flatMap(route=>[...route.requiredCases,...route.signedUrlBoundary]
@@ -653,6 +683,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   })
 
 
+  const memberReads=memberReadDefinitions(matrix,inventory)
   const reportRpc=reportRpcDefinitions(matrix,inventory)
   const wrapperControl=legacyMfa.caller+'@recovery-wrapper:normal'
   const legacyWrapper=['normal',...denyStates].map(state=>({
@@ -678,8 +709,8 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     condition:'final_commit_isolated_ci',expected:'regression_pass',checks:[check]}))
 
   const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
-    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
-  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc].map(item=>{
+    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),...memberReads.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc,...memberReads].map(item=>{
     const linked=evidence.get(item.id)?.assertions??item.historicalEvidence??[]
     return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
       execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
@@ -698,7 +729,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   assert.equal(Object.values(byStage).reduce((sum,count)=>sum+count,0),definitions.length,'acceptance stage totals')
   const candidateDecisions=matrix.cases.map(item=>{
     const mapped=ids.get(item.id)??ids.get(item.route+(item.state==='normal'?'@authorized_fixture':'@recovery:'+item.state))
-    const wrapper=item.route===legacyMfa.route?ids.get(legacyMfa.caller+'@recovery-wrapper:'+item.state):null
+    const wrapper=[legacyMfa.route,legacyMfa.caller].includes(item.route)?ids.get(legacyMfa.caller+'@recovery-wrapper:'+item.state):null
     return {id:item.id,definedCase:mapped?.id??wrapper?.id??null,
       classification:mapped?'defined':wrapper?'legacy_wrapper_coverage':'route_specific_review_required'}
   })
@@ -707,7 +738,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     finalizedRequiredTotal:null,
     defined:definitions.length,
     storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,legacyWrapper:legacyWrapper.length,
-    reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
+    memberReads:memberReads.length,reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
     partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
     withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
     unassessed:definitions.length,
@@ -752,7 +783,21 @@ function candidateReviewLedger(matrix,inventory,adapters,catalog,reconciliation,
   const byReason={}
   for(const {primaryReason} of work) byReason[primaryReason]=(byReason[primaryReason]??0)+1
   assert.equal(Object.values(byReason).reduce((sum,count)=>sum+count,0),work.length,'candidate reason totals differ')
-  return {work,byReason,total:work.length}
+  const baseline=JSON.parse(read('supabase/tests/admin-inventory-review-baseline.json'))
+  assert.equal(baseline.ids.length,336,'starting review candidate total changed')
+  const baselineIds=new Set(baseline.ids)
+  assert.equal(baselineIds.size,baseline.ids.length,'duplicate starting review ID')
+  for(const id of baselineIds) assert.ok(decisions.has(id),'starting candidate disappeared: '+id)
+  const pendingIds=new Set(work.map(item=>item.id))
+  const start=baseline.ids.map(id=>({
+    id, status:pendingIds.has(id)?'pending':'defined', definedCase:decisions.get(id).definedCase,
+  }))
+  const pendingFromStart=start.filter(item=>item.status==='pending').length
+  const newlyPending=work.filter(item=>!baselineIds.has(item.id)).map(item=>item.id)
+  assert.equal(pendingFromStart+newlyPending.length,work.length,'starting candidate reconciliation totals')
+  return {work,byReason,total:work.length,start,baselineCommit:baseline.commit,
+    baselineTotals:{initial:start.length,defined:start.length-pendingFromStart,pending:pendingFromStart,
+      newlyPending:newlyPending.length},newlyPending}
 }
 
 
