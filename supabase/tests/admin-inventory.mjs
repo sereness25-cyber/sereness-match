@@ -84,6 +84,30 @@ const verifiedReads=new Set(['list_report_cases','list_safety_signals','list_sig
   'list_safety_audit','list_support_inquiries','list_safety_orphans'])
 const history={commit:'05aea20b2fee5f820fb23128acfe8fbee2ec787b',file:'supabase/tests/admin-mfa-recovery-integration.mjs',
   url:'https://github.com/sereness25-cyber/sereness-match/actions/runs/47521590569/job/145678937696'}
+const identityPendingEvidence = {
+  workspace: ['queue','reviewers','detail','view','assign','unassign','decision','audit','delete'],
+  legacy: ['list','sign','decide','resubmit','audit','delete'],
+  rest: ['verification_documents','report_evidence','audit_logs'],
+  storage: ['verification-documents','report-photo-evidence','safety-case-attachments'],
+}
+
+function existingEvidence() {
+  const suite = read(history.file)
+  const reports = []
+  for (const [category, entries] of Object.entries(identityPendingEvidence)) {
+    for (const name of entries) {
+      assert.ok(suite.includes("'" + name + "'"), 'missing existing fixture: ' + name)
+      const route = category === 'rest' ? 'rest:public.' + name + ':SELECT' :
+        category === 'storage' ? 'storage:' + name + ':download' :
+        (category === 'workspace' ? 'review' : 'legacy') + ':POST:/api/verification/' + name
+      const assertion = category === 'rest' ? 'PostgREST returned an error' :
+        category === 'storage' ? 'download returned an error and null data; service control read 3 bytes' :
+        'handler returned 403'
+      reports.push({route, state:'identity_pending', assertion, history, acceptance:'unassessed'})
+    }
+  }
+  return reports
+}
 function generate(inventory,catalog){
   const routes=Object.keys(inventory.http).filter(id=>protectedHttp.test(id)||id.endsWith('?evidence-read')).sort()
   const candidates=catalog
@@ -103,7 +127,7 @@ function generate(inventory,catalog){
   for(const action of ['request','recovery_navigation','direct_url','other_tab','reload','stale_view','back','revoked','restored','cache'])
     cases.push({id:'browser:'+action,route:null,state:'normal',identity:'authorized',expected:'requires_scenario_review',
       implementation:'unmapped',execution:'evidence_unmapped',acceptance:'unassessed',stage:stages.browser})
-  return {states,identities,tokenConditions,candidateRoutes:[...routes,...candidates],cases,
+  return {states,identities,tokenConditions,candidateRoutes:[...routes,...candidates],cases,existingEvidence:existingEvidence(),
     totals:{candidateCases:cases.length,unmappedCases:cases.filter(item=>item.execution==='evidence_unmapped').length,
       previousCommitCases:cases.filter(item=>item.execution==='previous_commit_pass').length}}
 }
@@ -223,6 +247,11 @@ const withoutHttp=structuredClone(inventory)
 const matrix=generate(inventory)
 assert.deepEqual(generate(source()),matrix,'reproducible case generation')
 validateMatrix(matrix,generate(inventory))
+const allRoutes = new Set(matrix.candidateRoutes)
+for (const entry of matrix.existingEvidence) {
+  if (entry.route.startsWith('review:') || entry.route.startsWith('legacy:'))
+    assert.ok(allRoutes.has(entry.route), 'existing evidence references a missing HTTP route: ' + entry.route)
+}
 const altered=structuredClone(matrix)
 altered.cases.push(altered.cases[0])
 assert.throws(()=>validateMatrix(altered,matrix),/duplicate case ID/)
