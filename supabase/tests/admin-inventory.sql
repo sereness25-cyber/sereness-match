@@ -29,6 +29,9 @@ select jsonb_build_object(
  ) t),
  'policies',(select jsonb_agg(to_jsonb(p) order by schemaname,tablename,policyname) from pg_policies p
     where schemaname in ('public','member_private','storage')),
+ 'storage_rls',(select jsonb_object_agg(c.relname,c.relrowsecurity)
+   from pg_class c join pg_namespace n on n.oid=c.relnamespace
+   where n.nspname='storage' and c.relname in ('buckets','objects')),
  'buckets',(select jsonb_agg(jsonb_build_object('id',id,'public',public,'mime',allowed_mime_types,'limit',file_size_limit)
     order by id) from storage.buckets),
  'recovery_constraints',(select jsonb_agg(pg_get_constraintdef(oid) order by conname) from pg_constraint

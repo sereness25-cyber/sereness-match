@@ -272,30 +272,81 @@ const storageOperations = {
   download: ['objects', ['SELECT']],
   upload: ['objects', ['INSERT']],
   update: ['objects', ['SELECT', 'UPDATE']],
+  upsert: ['objects', ['SELECT', 'INSERT', 'UPDATE']],
   move: ['objects', ['SELECT', 'UPDATE']],
   copy: ['objects', ['SELECT', 'INSERT']],
   remove: ['objects', ['SELECT', 'DELETE']],
   createSignedUrl: ['objects', ['SELECT']],
 }
 
+const storageExclusions = {
+  'verification-documents': {objects:'verification_objects_deny',buckets:'verification_bucket_deny'},
+  'report-photo-evidence': {objects:'report_photo_evidence_private'},
+  'safety-case-attachments': {objects:'safety_case_attachments_deny'},
+}
+
+const storageMutationChecks = {
+  upload:['new_object_absent'],
+  update:['original_hash_unchanged','metadata_unchanged'],
+  upsert:['new_object_absent_or_original_hash_unchanged','metadata_unchanged'],
+  move:['source_present','destination_unchanged'],
+  copy:['source_unchanged','destination_unchanged'],
+  remove:['source_present','original_hash_unchanged'],
+}
+
+function storageDirectRule(bucket, table, policies) {
+  const name = storageExclusions[bucket]?.[table]
+  if (!name) {
+    return policies.some(item=>item.permissive==='PERMISSIVE')
+      ? {classification:'policy_review_required'}
+      : {classification:'direct_client_denial',policy:'RLS default denial without a permissive policy'}
+  }
+  const policy = policies.find(item=>item.policyname===name)
+  assert.ok(policy?.cmd==='ALL' && policy.permissive==='RESTRICTIVE' &&
+    ['anon','authenticated'].every(role=>policy.roles.includes(role)),
+    'Storage restrictive policy drift: '+name)
+  const column = table==='buckets' ? 'id' : 'bucket_id'
+  const exclusion = '('+column+" <> '"+bucket+"'::text)"
+  assert.equal(policy.qual,exclusion,'Storage USING predicate drift: '+name)
+  assert.equal(policy.with_check,exclusion,'Storage CHECK predicate drift: '+name)
+  return {classification:'direct_client_denial',policy:name}
+}
+
 function classifyStorageRoutes(catalog) {
   return catalog.buckets.flatMap(bucket => {
     const handler = storageHandlers[bucket.id]
     assert.ok(handler, 'storage handler review missing for ' + bucket.id)
-    return Object.entries(storageOperations).map(([operation, [table, commands]]) => ({
-      id: 'storage:' + bucket.id + ':' + operation,
-      bucket: bucket.id,
-      operation,
-      publicBucket: bucket.public,
-      candidatePolicies: (catalog.policies ?? []).filter(policy =>
-        policy.schemaname === 'storage' && policy.tablename === table &&
-        (policy.cmd === 'ALL' || commands.includes(policy.cmd))),
-      server: handler[1].includes(operation) ? {
+    assert.equal(bucket.public,false,'Storage bucket exposure drift: '+bucket.id)
+    return Object.entries(storageOperations).map(([operation, [table, commands]]) => {
+      const id = 'storage:'+bucket.id+':'+operation
+      const candidatePolicies=(catalog.policies ?? []).filter(policy=>
+        policy.schemaname==='storage' && policy.tablename===table &&
+        (policy.cmd==='ALL' || commands.includes(policy.cmd)))
+      assert.equal(catalog.storage_rls[table],true,'Storage RLS disabled: '+table)
+      const direct=storageDirectRule(bucket.id,table,candidatePolicies)
+      const server=handler[1].includes(operation) ? {
         source: operation === 'remove' && ['report-photo-evidence', 'safety-case-attachments'].includes(bucket.id)
           ? 'server/verification.mjs' : handler[0],
-        credential: 'service_role',
-      } : null,
-    }))
+        credential:'service_role',
+      } : null
+      const denialChecks=['no_protected_data',...(storageMutationChecks[operation] ?? []),
+        ...(operation==='createSignedUrl' ? ['no_new_signed_url'] : [])]
+      const requiredCases=direct.classification==='direct_client_denial' ? ['anon','authenticated'].map(role=>({
+        id:id+'@direct_client_denial:'+role, role, stage:storageMutationChecks[operation] ? stages.write : stages.boundary,
+        expected:'deny', checks:denialChecks, acceptance:'unassessed',
+        control:table==='buckets' ? 'fixture bucket exists in catalog' : 'service fixture can read the existing object',
+        existingEvidence:role==='authenticated' && operation==='download'
+          ? existingEvidence().filter(item=>item.route===id) : [],
+      })) : []
+      const signedUrlBoundary=bucket.id==='verification-documents' && operation==='createSignedUrl'
+        ? ['new_issuance_during_recovery','issued_before_recovery','immediately_before_expiry',
+          'at_expiry','after_expiry'].map(boundary=>({
+          id:id+'@legacy:'+boundary,boundary,stage:stages.boundary,acceptance:'unassessed',
+          expected:boundary==='new_issuance_during_recovery' || boundary==='after_expiry' ? 'deny' : 'requires_boundary_evidence',
+          checks:boundary==='new_issuance_during_recovery' ? ['no_new_signed_url'] : ['observe_access_without_issuing_new_url'],
+        })) : []
+      return {id,bucket:bucket.id,operation,publicBucket:bucket.public,candidatePolicies,server,direct,requiredCases,signedUrlBoundary}
+    })
   })
 }
 
@@ -422,6 +473,11 @@ if(process.env.LOCAL_DB_URL){
   const changedLegacy=structuredClone(catalog)
   changedLegacy.functions.find(row=>row.name==='admin_mfa_session_ready_before_recovery').authenticated=true
   assert.throws(()=>reconcileCandidates(matrix,liveMatrix,changedLegacy,exposedSchemas),/legacy MFA client execution/)
+  const missingStorageRls={...catalog,storage_rls:{...catalog.storage_rls,objects:false}}
+  assert.throws(()=>classifyStorageRoutes(missingStorageRls),/Storage RLS disabled/)
+  const missingStoragePolicy={...catalog,policies:catalog.policies.filter(
+    item=>item.policyname!=='verification_objects_deny')}
+  assert.throws(()=>classifyStorageRoutes(missingStoragePolicy),/Storage restrictive policy drift/)
   const repeatedCatalog=query(catalogSql)
   assert.deepEqual({...generate(inventory,repeatedCatalog),...dataRoutes(repeatedCatalog,exposedSchemas)},liveMatrix,'live case generation is reproducible')
   for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:liveMatrix,reconciliation}))writeFileSync(result+name+'.json',json(data))
