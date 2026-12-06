@@ -584,6 +584,15 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     condition:actor,expected:'deny',checks:['no_function_result','no_side_effect'],
   }))
 
+  const verifiedRpcCases=matrix.cases.filter(item=>
+    item.route?.startsWith('public.')&&verifiedReads.has(item.route.slice(7).split('(')[0]))
+    .map(item=>({
+      id:item.id,route:item.route,stage:item.stage,condition:item.state,
+      expected:item.state==='normal'?'allow':'deny',
+      control:item.state==='normal'?null:item.route+'@normal',
+      checks:item.state==='normal'?['authorized_rpc_succeeds']:['rpc_rejected','no_privileged_data'],
+      historicalEvidence:item.evidence?[item.evidence]:[],
+    }))
   const browserExpected = {
     request:'accepted request enters recovery-only UI',
     recovery_navigation:'recovery-only UI is accessible from a valid recovery context',
@@ -604,9 +613,9 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   })
 
   const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
-    ...Object.keys(inventory.http),legacyMfa.route,'administration-ui'])
-  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser].map(item=>{
-    const linked=evidence.get(item.id)?.assertions??[]
+    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),legacyMfa.route,'administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases].map(item=>{
+    const linked=evidence.get(item.id)?.assertions??item.historicalEvidence??[]
     return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
       execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
       acceptance:'unassessed'}
@@ -622,14 +631,20 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     stage,definitions.filter(item=>item.stage===stage).length,
   ]))
   assert.equal(Object.values(byStage).reduce((sum,count)=>sum+count,0),definitions.length,'acceptance stage totals')
-  return {definitions,byStage,coverage:{
+  const candidateDecisions=matrix.cases.map(item=>{
+    const mapped=ids.get(item.id)??ids.get(item.route+(item.state==='normal'?'@authorized_fixture':'@recovery:'+item.state))
+    return {id:item.id,definedCase:mapped?.id??null,
+      classification:mapped?'defined':'route_specific_review_required'}
+  })
+  const pendingCandidateClassification=candidateDecisions.filter(item=>!item.definedCase).length
+  return {definitions,byStage,candidateDecisions,coverage:{
     finalizedRequiredTotal:null,
     defined:definitions.length,
-    storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,
+    storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,
     partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
     withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
     unassessed:definitions.length,
-    pendingCandidateClassification:matrix.cases.length,
+    pendingCandidateClassification,
     restRowsWithoutCases:matrix.rest.filter(route=>!rest.some(item=>item.route===route.id)).map(item=>item.id),
   }}
 }
