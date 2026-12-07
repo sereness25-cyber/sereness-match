@@ -250,6 +250,63 @@ function memberMutationApplicability(definition,fn,readSource) {
 }
 
 
+
+const verificationFixtures={
+  verification_action:{
+    check_upload:['member',null,'active member and own request or new application','read_only'],
+    reserve:['member',null,'eligible own application with allowed document type, MIME and size','document_reservation'],
+    finalize:['member',null,'own uploading reservation with expected storage object present','verified_document_and_request_state'],
+    cancel:['member',null,'own incomplete reservation with no completed submission','delete_pending_reservation'],
+    cancel_done:['member',null,'own delete-pending unsubmitted document with storage object absent','deleted_reservation'],
+    list:['administrator','verification.list','authorized workspace queue fixture','read_only'],
+    assign:['administrator','verification.assign','eligible reviewer and assignable submitted request','assignment_and_audit'],
+    authorize_sign:['administrator','verification.document.read','assigned submitted request with eligible document and audit reason','authorized_path_and_audit'],
+    sign_result:['administrator','verification.document.read','assigned request with corresponding document and recorded signing outcome','signing_audit'],
+    decide:['administrator','verification.decide','assigned in-review request with valid review decision','decision_and_audit'],
+    resubmit:['administrator','verification.resubmit','assigned in-review request with valid resubmission reason','resubmission_and_audit'],
+    delete:['administrator','verification.document.delete','eligible document with valid retention or user request reason','document_delete_pending_and_audit'],
+    delete_result:['administrator','verification.document.delete','matching delete-pending document and storage outcome','document_delete_result_and_audit'],
+    audit:['administrator','verification.audit.read','verification audit fixture and optional request scope','read_only'],
+  },
+  verification_workspace:{
+    status:['member',null,'active member viewing own verification status','read_only'],
+    queue:['administrator','verification.list','authorized reviewer with valid queue filters','read_only'],
+    reviewers:['administrator','verification.assign','eligible verification reviewer directory','read_only'],
+    detail:['administrator','verification.document.read','submitted request in reviewer scope','read_only'],
+    read_result:['administrator','verification.document.read','assigned request and eligible document with recorded read outcome','document_read_audit'],
+    unassign:['administrator','verification.assign','under-review request with removable assignment','assignment_and_audit'],
+    decision:['administrator','verification.resubmit','assigned in-review request and permitted decision transition','decision_and_audit'],
+  },
+}
+
+function verificationServiceApplicability(definition,fn,readSource) {
+  const routes=verificationFixtures[fn?.name]
+  const fixture=routes?.[definition.operation]
+  if(!fixture||!definition.gateSource?.[0]?.file) return null
+  const [actor,permission,prerequisite,effect]=fixture
+  const file=definition.gateSource[0].file
+  const source=readSource(file)
+  const normal=definition.condition==='normal'
+  assert.ok(definition.actor===actor&&fn.service_role&&!fn.anon&&!fn.authenticated,
+    'verification operation actor or service grant changed: '+definition.id)
+  assert.ok(source.includes("'"+definition.operation+"'")&&(!permission||source.includes(permission)),
+    'verification operation permission source changed: '+definition.id)
+  assert.ok(normal||recoveryBlockingStates.has(definition.condition),'verification service recovery state unknown')
+  const expected=normal||actor==='member'?'allow':'deny'
+  assert.equal(definition.expected,expected,'verification service expectation drift: '+definition.id)
+  if(expected==='deny') assert.ok(definition.checks.includes('returns_null')&&
+    definition.checks.includes('no_unauthorized_business_mutation'),'verification service denial assertions missing')
+  return {state:'verification_service_scope_reviewed',role:actor,scope:'isolated_service_rpc_only',
+    operation:definition.operation,permissions:permission===null?[]:
+      definition.operation==='decision'?['verification.decide','verification.resubmit']: [permission],
+    prerequisites:['service credential confined to isolated worker','explicit actor bound by caller',prerequisite,
+      ...(normal?[]:[actor==='member'?'otherwise_eligible_member':'otherwise_authorized_admin_in_blocking_recovery'])],
+    expectedEffect:expected==='allow'?effect:'no_protected_result_or_unauthorized_mutation',
+    preconditionsToReviewSeparately:['http_caller_authorization','exact_effect_snapshot','session_and_intent_expiry_edges'],
+  }
+}
+
+
 export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters,readSource){
   const original=index(baseline.definitions,'starting definition')
   assert.equal(original.size,1423,'starting definition count')
@@ -282,6 +339,7 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
     const rpcApplicability=restrictedRpcApplicability(definition,fn)
     const reportApplicability=reportGateApplicability(definition,fn,readSource)
     const memberApplicability=memberMutationApplicability(definition,fn,readSource)
+    const serviceApplicability=verificationServiceApplicability(definition,fn,readSource)
     const relation=rest.get(route)
     const restApplicability=directRestApplicability(definition,relation)
     const rlsApplicability=rlsReadApplicability(definition,relation)
@@ -306,8 +364,8 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
       id,route,kind,stage,origin:original.has(id)?'starting':'added',candidateIds:candidates.get(id)??[],
       operation:definition.operation??relation?.operation??object?.operation??null,
       condition:condition??definition.boundary??null,expected,control:control??null,
-      source,detail,rpcApplicability,reportApplicability,memberApplicability,rlsApplicability,restApplicability,storageApplicability,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
-      applicability:memberApplicability?.state??reportApplicability?.state??rpcApplicability?.state??rlsApplicability?.state??restApplicability?.state??storageApplicability?.state??(source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing'),
+      source,detail,rpcApplicability,reportApplicability,memberApplicability,serviceApplicability,rlsApplicability,restApplicability,storageApplicability,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
+      applicability:serviceApplicability?.state??memberApplicability?.state??reportApplicability?.state??rpcApplicability?.state??rlsApplicability?.state??restApplicability?.state??storageApplicability?.state??(source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing'),
       necessity:'pending',equivalenceGroup:group,
       assertionReview:linkedAssertions?.length?'partial_reference':'unlinked',
       implementation:linkedAssertions?.length?'partial_reference_not_complete':'unconfirmed',
@@ -369,6 +427,14 @@ export function checkDefinitionReviewFailures(baseline,matrix,catalog,inventory,
   const storageCase=defs.find(item=>item.id.includes('@direct_client_denial:'))
   assert.throws(()=>test(defs.map(item=>item===storageCase?{...item,role:'service_role'}:item)),
     /invalid Storage direct denial role/)
+  const verificationCase=defs.find(item=>item.operation==='reserve'&&item.route.startsWith('public.verification_action('))
+  assert.ok(verificationCase,'verification service fixture missing')
+  assert.throws(()=>test(defs.map(item=>item===verificationCase?{...item,actor:'administrator'}:item)),
+    /verification operation actor or service grant changed/)
+  const reportCase=defs.find(item=>item.route.startsWith('public.issue_safety_penalty(')&&item.condition==='approved')
+  assert.ok(reportCase,'report gate fixture missing')
+  assert.throws(()=>test(defs.map(item=>item===reportCase?{...item,expected:'allow'}:item)),
+    /report gate expectation drift/)
   const fixture={...defs[0],id:'definition-review-equivalence-fixture'}
   assert.ok(test([...defs,fixture]).exactShapeGroups.some(group=>group.includes(fixture.id)),
     'identical definition is presented for review')
