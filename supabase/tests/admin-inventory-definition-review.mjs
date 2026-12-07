@@ -68,6 +68,51 @@ function legacyReadinessSource(route,readSource) {
   return [{file,line:contents.slice(0,offset).split('\n').length,marker}]
 }
 
+
+function directRestApplicability(definition,route) {
+  if(!route||!['internal_schema','no_client_grant'].includes(route.classification)) return null
+  const [reason,role]=definition.condition.split(':')
+  assert.ok(['anon','authenticated'].includes(role) && definition.expected==='deny',
+    'invalid REST direct denial role or expectation: '+definition.id)
+  assert.ok(!definition.control,'unreachable REST denial must not reference a success control: '+definition.id)
+  assert.ok(definition.checks.includes('no_restricted_rows'),'REST denial is missing data check: '+definition.id)
+  if(route.operation!=='SELECT') assert.ok(definition.checks.includes('target_rows_unchanged')&&
+    definition.checks.includes('related_rows_unchanged'),'REST denial is missing mutation checks: '+definition.id)
+  if(route.classification==='internal_schema'){
+    assert.ok(reason==='schema_not_exposed'&&!route.exposed,'REST non-exposed schema assertion drift: '+definition.id)
+  } else {
+    const evidence=route.roleEvidence[role]
+    assert.ok(reason==='client_grant_missing'&&route.exposed&&
+      (!evidence.schemaUsage||!evidence.requiredPrivileges.every(item=>item.relationGrant||item.anyColumnGrant)),
+    'REST effective ACL assertion drift: '+definition.id)
+  }
+  return {
+    state:'direct_route_conditions_reviewed',role,reason,scope:'direct_postgrest_only',
+    controlBasis:'same existing fixture checked through isolated test setup; no client success expected',
+    excludedClaim:'indirect_function_or_service_reachability',
+  }
+}
+
+
+
+function directStorageApplicability(definition,route,catalog) {
+  if(!route||!definition.id.includes('@direct_client_denial:')) return null
+  assert.ok(['anon','authenticated'].includes(definition.role)&&definition.expected==='deny',
+    'invalid Storage direct denial role or expectation: '+definition.id)
+  assert.equal(route.direct.classification,'direct_client_denial','Storage direct policy drift')
+  const table=route.operation==='listBuckets'?'buckets':'objects'
+  assert.ok(catalog.storage_rls[table]&&!route.publicBucket,'Storage direct RLS or bucket privacy drift')
+  assert.ok(definition.checks.includes('no_protected_data'),'Storage denial missing protected data check')
+  if(route.operation==='createSignedUrl')
+    assert.ok(definition.checks.includes('no_new_signed_url'),'Storage denial missing signed URL check')
+  return {
+    state:'direct_route_conditions_reviewed',role:definition.role,scope:'direct_storage_client_only',
+    table,policy:route.direct.policy,controlBasis:definition.controlFixture,
+    excludedClaim:'server_authorization_or_already_issued_urls',
+  }
+}
+
+
 export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters,readSource){
   const original=index(baseline.definitions,'starting definition')
   assert.equal(original.size,1423,'starting definition count')
@@ -98,7 +143,9 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
     if(control) assert.equal(current.get(control)?.expected,'allow','definition control invalid: '+id)
     const fn=rpc.get(route)
     const relation=rest.get(route)
+    const restApplicability=directRestApplicability(definition,relation)
     const object=storage.get(route)
+    const storageApplicability=directStorageApplicability(definition,object,catalog)
     const httpRoute=http.get(route)
     const kind=fn?'rpc':relation?'rest':object?'storage':httpRoute?'http':
       route==='administration-ui'?'browser':route==='final-regression'?'regression':null
@@ -118,8 +165,8 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
       id,route,kind,stage,origin:original.has(id)?'starting':'added',candidateIds:candidates.get(id)??[],
       operation:definition.operation??relation?.operation??object?.operation??null,
       condition:condition??definition.boundary??null,expected,control:control??null,
-      source,detail,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
-      applicability:source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing',
+      source,detail,restApplicability,storageApplicability,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
+      applicability:restApplicability?.state??storageApplicability?.state??(source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing'),
       necessity:'pending',equivalenceGroup:group,
       assertionReview:linkedAssertions?.length?'partial_reference':'unlinked',
       implementation:linkedAssertions?.length?'partial_reference_not_complete':'unconfirmed',
@@ -154,6 +201,13 @@ export function checkDefinitionReviewFailures(baseline,matrix,catalog,inventory,
   assert.throws(()=>test(change({checks:[]})),/definition assertion missing/)
   assert.throws(()=>test(change({control:'missing-control'})),/definition control invalid/)
   assert.throws(()=>test(change({route:'unregistered-route'})),/definition review route unknown/)
+  const restCase=defs.find(item=>item.condition?.startsWith('client_grant_missing:'))
+  assert.ok(restCase,'REST grant fixture missing')
+  assert.throws(()=>test(defs.map(item=>item===restCase?{...item,condition:'client_grant_missing:unexpected'}:item)),
+    /invalid REST direct denial role/)
+  const storageCase=defs.find(item=>item.id.includes('@direct_client_denial:'))
+  assert.throws(()=>test(defs.map(item=>item===storageCase?{...item,role:'service_role'}:item)),
+    /invalid Storage direct denial role/)
   const fixture={...defs[0],id:'definition-review-equivalence-fixture'}
   assert.ok(test([...defs,fixture]).exactShapeGroups.some(group=>group.includes(fixture.id)),
     'identical definition is presented for review')
