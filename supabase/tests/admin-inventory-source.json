@@ -1,0 +1,2078 @@
+{
+  "functions": {
+    "member_private.active_member": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 100
+      },
+      {
+        "file": "supabase/migrations/20261204140000_safety_session_and_blocks.sql",
+        "line": 5
+      }
+    ],
+    "member_private.touch_updated_at": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 110
+      }
+    ],
+    "member_private.is_blocked": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 5
+      }
+    ],
+    "member_private.exchange_eligible": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 10
+      },
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 50
+      }
+    ],
+    "member_private.can_see_peer": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 17
+      }
+    ],
+    "member_private.can_exchange_with": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 21
+      }
+    ],
+    "member_private.can_read_conversation": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 25
+      },
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 21
+      }
+    ],
+    "member_private.lock_exchange": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 36
+      }
+    ],
+    "member_private.jst_date": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 49
+      }
+    ],
+    "member_private.like_allowance": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 53
+      }
+    ],
+    "public.get_daily_like_balance": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 64
+      }
+    ],
+    "public.send_like": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 79
+      },
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 172
+      }
+    ],
+    "public.skip_member": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 122
+      },
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 245
+      }
+    ],
+    "public.thank_like": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 132
+      },
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 217
+      }
+    ],
+    "public.send_text_message": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 159
+      },
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 137
+      }
+    ],
+    "member_private.close_pair": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 186
+      }
+    ],
+    "public.end_match": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 197
+      }
+    ],
+    "public.block_member": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 209
+      }
+    ],
+    "public.unblock_member": [
+      {
+        "file": "supabase/migrations/20261128020100_matching_rpc.sql",
+        "line": 220
+      }
+    ],
+    "public.submit_report": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 35
+      }
+    ],
+    "public.read_report_evidence": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 62
+      },
+      {
+        "file": "supabase/migrations/20261204180000_report_evidence_live_session.sql",
+        "line": 2
+      },
+      {
+        "file": "supabase/migrations/20261204200000_admin_evidence_totp.sql",
+        "line": 25
+      }
+    ],
+    "member_private.verification_admin": [
+      {
+        "file": "supabase/migrations/20261129030000_verification_storage.sql",
+        "line": 66
+      },
+      {
+        "file": "supabase/migrations/20261205060000_admin_mfa_removal.sql",
+        "line": 100
+      },
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 93
+      },
+      {
+        "file": "supabase/migrations/20261205090000_admin_recovery_access_gate.sql",
+        "line": 5
+      }
+    ],
+    "public.verification_action": [
+      {
+        "file": "supabase/migrations/20261129030000_verification_storage.sql",
+        "line": 81
+      }
+    ],
+    "public.onboarding_status": [
+      {
+        "file": "supabase/migrations/20261129050000_email_onboarding.sql",
+        "line": 9
+      }
+    ],
+    "public.complete_onboarding": [
+      {
+        "file": "supabase/migrations/20261129050000_email_onboarding.sql",
+        "line": 27
+      },
+      {
+        "file": "supabase/migrations/20261130070000_member_profile.sql",
+        "line": 27
+      }
+    ],
+    "public.get_my_signup_age": [
+      {
+        "file": "supabase/migrations/20261129050000_email_onboarding.sql",
+        "line": 71
+      }
+    ],
+    "public.account_security_summary": [
+      {
+        "file": "supabase/migrations/20261129060000_account_security_summary.sql",
+        "line": 2
+      }
+    ],
+    "member_private.valid_profile_text": [
+      {
+        "file": "supabase/migrations/20261130070000_member_profile.sql",
+        "line": 14
+      }
+    ],
+    "member_private.valid_profile_prefecture": [
+      {
+        "file": "supabase/migrations/20261130070000_member_profile.sql",
+        "line": 22
+      }
+    ],
+    "member_private.profile_field_rules": [
+      {
+        "file": "supabase/migrations/20261130070000_member_profile.sql",
+        "line": 47
+      }
+    ],
+    "member_private.profile_has_photo": [
+      {
+        "file": "supabase/migrations/20261130070000_member_profile.sql",
+        "line": 52
+      },
+      {
+        "file": "supabase/migrations/20261130070100_profile_photos.sql",
+        "line": 20
+      }
+    ],
+    "public.read_member_profile": [
+      {
+        "file": "supabase/migrations/20261130070000_member_profile.sql",
+        "line": 55
+      },
+      {
+        "file": "supabase/migrations/20261203090100_discovery_profile_sharing.sql",
+        "line": 16
+      },
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 65
+      }
+    ],
+    "public.save_member_profile": [
+      {
+        "file": "supabase/migrations/20261130070000_member_profile.sql",
+        "line": 90
+      },
+      {
+        "file": "supabase/migrations/20261203090100_discovery_profile_sharing.sql",
+        "line": 55
+      }
+    ],
+    "public.profile_photo_action": [
+      {
+        "file": "supabase/migrations/20261130070100_profile_photos.sql",
+        "line": 25
+      },
+      {
+        "file": "supabase/migrations/20261203090100_discovery_profile_sharing.sql",
+        "line": 119
+      }
+    ],
+    "public.verification_workspace": [
+      {
+        "file": "supabase/migrations/20261130080000_verification_workspace.sql",
+        "line": 20
+      }
+    ],
+    "member_private.touch_verification_assignment": [
+      {
+        "file": "supabase/migrations/20261130080000_verification_workspace.sql",
+        "line": 133
+      }
+    ],
+    "public.member_verification_badges": [
+      {
+        "file": "supabase/migrations/20261130080000_verification_workspace.sql",
+        "line": 156
+      }
+    ],
+    "public.discover_members": [
+      {
+        "file": "supabase/migrations/20261203090000_discovery.sql",
+        "line": 15
+      },
+      {
+        "file": "supabase/migrations/20261204300000_safety_operation_signals.sql",
+        "line": 38
+      }
+    ],
+    "member_private.discovery_ready": [
+      {
+        "file": "supabase/migrations/20261203090100_discovery_profile_sharing.sql",
+        "line": 3
+      }
+    ],
+    "member_private.queue_matching_event": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 21
+      }
+    ],
+    "member_private.exchange_profile_visible": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 42
+      }
+    ],
+    "member_private.like_peer_card": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 58
+      }
+    ],
+    "public.like_overview": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 72
+      }
+    ],
+    "member_private.like_list_rows": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 107
+      }
+    ],
+    "public.list_member_likes": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 124
+      }
+    ],
+    "public.mark_received_likes_seen": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 156
+      }
+    ],
+    "member_private.chat_session_valid": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 11
+      }
+    ],
+    "member_private.chat_unread": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 34
+      },
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 276
+      }
+    ],
+    "public.chat_threads": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 42
+      }
+    ],
+    "public.chat_unread_total": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 72
+      }
+    ],
+    "public.chat_history": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 83
+      }
+    ],
+    "public.mark_chat_seen": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 109
+      }
+    ],
+    "member_private.queue_chat_event": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 124
+      }
+    ],
+    "member_private.date_offer": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 57
+      }
+    ],
+    "member_private.date_projection": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 99
+      }
+    ],
+    "public.date_invitation_list": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 110
+      }
+    ],
+    "public.date_invitation_action": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 146
+      }
+    ],
+    "public.mark_date_invitation_seen": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 235
+      }
+    ],
+    "public.report_date_invitation": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 249
+      }
+    ],
+    "member_private.settings_actor": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 45
+      }
+    ],
+    "member_private.validate_settings": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 55
+      }
+    ],
+    "public.get_user_settings": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 69
+      }
+    ],
+    "public.update_user_settings": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 83
+      },
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 158
+      }
+    ],
+    "public.get_notification_settings": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 100
+      }
+    ],
+    "public.update_notification_settings": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 115
+      },
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 177
+      }
+    ],
+    "public.record_footprint": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 140
+      },
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 104
+      },
+      {
+        "file": "supabase/migrations/20261204300000_safety_operation_signals.sql",
+        "line": 173
+      }
+    ],
+    "public.get_footprints": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 159
+      },
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 202
+      },
+      {
+        "file": "supabase/migrations/20261204140000_safety_session_and_blocks.sql",
+        "line": 40
+      }
+    ],
+    "public.add_favorite": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 187
+      },
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 126
+      }
+    ],
+    "public.remove_favorite": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 202
+      },
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 145
+      }
+    ],
+    "public.favorite_status": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 212
+      }
+    ],
+    "public.get_favorites": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 221
+      }
+    ],
+    "member_private.clear_blocked_activity": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 244
+      }
+    ],
+    "member_private.mark_activity_block_boundary": [
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 13
+      }
+    ],
+    "member_private.lock_activity_session": [
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 29
+      }
+    ],
+    "member_private.activity_block_boundary": [
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 43
+      }
+    ],
+    "member_private.assert_activity_block_boundary": [
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 49
+      }
+    ],
+    "public.get_my_blocks": [
+      {
+        "file": "supabase/migrations/20261204140000_safety_session_and_blocks.sql",
+        "line": 14
+      }
+    ],
+    "public.submit_profile_report": [
+      {
+        "file": "supabase/migrations/20261204150000_profile_reports.sql",
+        "line": 15
+      }
+    ],
+    "public.get_my_report_history": [
+      {
+        "file": "supabase/migrations/20261204150000_profile_reports.sql",
+        "line": 52
+      }
+    ],
+    "member_private.report_operator": [
+      {
+        "file": "supabase/migrations/20261204160000_report_case_management.sql",
+        "line": 16
+      }
+    ],
+    "public.list_report_cases": [
+      {
+        "file": "supabase/migrations/20261204160000_report_case_management.sql",
+        "line": 28
+      }
+    ],
+    "public.manage_report_case": [
+      {
+        "file": "supabase/migrations/20261204160000_report_case_management.sql",
+        "line": 45
+      }
+    ],
+    "public.submit_support_inquiry": [
+      {
+        "file": "supabase/migrations/20261204170000_support_inquiries.sql",
+        "line": 19
+      }
+    ],
+    "member_private.support_operator": [
+      {
+        "file": "supabase/migrations/20261204170000_support_inquiries.sql",
+        "line": 54
+      }
+    ],
+    "public.list_support_inquiries": [
+      {
+        "file": "supabase/migrations/20261204170000_support_inquiries.sql",
+        "line": 65
+      }
+    ],
+    "public.answer_support_inquiry": [
+      {
+        "file": "supabase/migrations/20261204170000_support_inquiries.sql",
+        "line": 77
+      },
+      {
+        "file": "supabase/migrations/20261204220000_inquiry_replies.sql",
+        "line": 84
+      }
+    ],
+    "public.get_my_support_inquiries": [
+      {
+        "file": "supabase/migrations/20261204170000_support_inquiries.sql",
+        "line": 93
+      },
+      {
+        "file": "supabase/migrations/20261204220000_inquiry_replies.sql",
+        "line": 69
+      }
+    ],
+    "member_private.record_safety_signal": [
+      {
+        "file": "supabase/migrations/20261204190000_passive_safety_signals.sql",
+        "line": 26
+      }
+    ],
+    "member_private.observe_safety_activity": [
+      {
+        "file": "supabase/migrations/20261204190000_passive_safety_signals.sql",
+        "line": 35
+      }
+    ],
+    "public.list_safety_signals": [
+      {
+        "file": "supabase/migrations/20261204190000_passive_safety_signals.sql",
+        "line": 66
+      }
+    ],
+    "member_private.require_recent_totp": [
+      {
+        "file": "supabase/migrations/20261204200000_admin_evidence_totp.sql",
+        "line": 2
+      },
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 67
+      }
+    ],
+    "public.begin_photo_report": [
+      {
+        "file": "supabase/migrations/20261204210000_photo_report_objects.sql",
+        "line": 29
+      }
+    ],
+    "public.photo_evidence_storage": [
+      {
+        "file": "supabase/migrations/20261204210000_photo_report_objects.sql",
+        "line": 76
+      }
+    ],
+    "public.authorize_photo_evidence": [
+      {
+        "file": "supabase/migrations/20261204210000_photo_report_objects.sql",
+        "line": 101
+      }
+    ],
+    "member_private.capture_first_support_answer": [
+      {
+        "file": "supabase/migrations/20261204220000_inquiry_replies.sql",
+        "line": 21
+      }
+    ],
+    "public.reply_to_support_inquiry": [
+      {
+        "file": "supabase/migrations/20261204220000_inquiry_replies.sql",
+        "line": 35
+      }
+    ],
+    "public.close_support_inquiry": [
+      {
+        "file": "supabase/migrations/20261204220000_inquiry_replies.sql",
+        "line": 97
+      }
+    ],
+    "public.read_support_inquiry": [
+      {
+        "file": "supabase/migrations/20261204220000_inquiry_replies.sql",
+        "line": 111
+      }
+    ],
+    "public.issue_safety_penalty": [
+      {
+        "file": "supabase/migrations/20261204230000_safety_penalties.sql",
+        "line": 37
+      }
+    ],
+    "public.revoke_safety_penalty": [
+      {
+        "file": "supabase/migrations/20261204230000_safety_penalties.sql",
+        "line": 75
+      }
+    ],
+    "member_private.enforce_penalty_feature": [
+      {
+        "file": "supabase/migrations/20261204230000_safety_penalties.sql",
+        "line": 105
+      },
+      {
+        "file": "supabase/migrations/20261204250000_account_withdrawal.sql",
+        "line": 33
+      }
+    ],
+    "public.get_my_safety_notices": [
+      {
+        "file": "supabase/migrations/20261204230000_safety_penalties.sql",
+        "line": 138
+      }
+    ],
+    "member_private.recent_member_password": [
+      {
+        "file": "supabase/migrations/20261204240000_safety_appeals.sql",
+        "line": 19
+      }
+    ],
+    "public.get_my_appeal_cases": [
+      {
+        "file": "supabase/migrations/20261204240000_safety_appeals.sql",
+        "line": 41
+      }
+    ],
+    "public.submit_safety_appeal": [
+      {
+        "file": "supabase/migrations/20261204240000_safety_appeals.sql",
+        "line": 53
+      }
+    ],
+    "public.reply_to_safety_appeal": [
+      {
+        "file": "supabase/migrations/20261204240000_safety_appeals.sql",
+        "line": 71
+      }
+    ],
+    "public.review_safety_appeal": [
+      {
+        "file": "supabase/migrations/20261204240000_safety_appeals.sql",
+        "line": 91
+      }
+    ],
+    "public.list_safety_appeals": [
+      {
+        "file": "supabase/migrations/20261204240000_safety_appeals.sql",
+        "line": 123
+      }
+    ],
+    "public.withdraw_my_account": [
+      {
+        "file": "supabase/migrations/20261204250000_account_withdrawal.sql",
+        "line": 9
+      }
+    ],
+    "public.list_safety_audit": [
+      {
+        "file": "supabase/migrations/20261204260000_safety_audit_list.sql",
+        "line": 4
+      }
+    ],
+    "public.current_member_session_live": [
+      {
+        "file": "supabase/migrations/20261204270000_photo_session_gate.sql",
+        "line": 6
+      }
+    ],
+    "member_private.verification_operation_admin": [
+      {
+        "file": "supabase/migrations/20261204280000_verification_step_up.sql",
+        "line": 18
+      }
+    ],
+    "public.begin_verification_step_up": [
+      {
+        "file": "supabase/migrations/20261204280000_verification_step_up.sql",
+        "line": 39
+      }
+    ],
+    "public.consume_verification_step_up": [
+      {
+        "file": "supabase/migrations/20261204280000_verification_step_up.sql",
+        "line": 60
+      }
+    ],
+    "public.check_verification_view": [
+      {
+        "file": "supabase/migrations/20261204280000_verification_step_up.sql",
+        "line": 84
+      }
+    ],
+    "public.claim_photo_evidence": [
+      {
+        "file": "supabase/migrations/20261204290000_photo_evidence_recovery.sql",
+        "line": 26
+      }
+    ],
+    "public.finish_photo_evidence": [
+      {
+        "file": "supabase/migrations/20261204290000_photo_evidence_recovery.sql",
+        "line": 48
+      }
+    ],
+    "public.inspect_photo_evidence_recovery": [
+      {
+        "file": "supabase/migrations/20261204290000_photo_evidence_recovery.sql",
+        "line": 72
+      }
+    ],
+    "member_private.count_safety_action": [
+      {
+        "file": "supabase/migrations/20261204300000_safety_operation_signals.sql",
+        "line": 13
+      }
+    ],
+    "member_private.observe_like_volume": [
+      {
+        "file": "supabase/migrations/20261204300000_safety_operation_signals.sql",
+        "line": 26
+      }
+    ],
+    "public.list_signal_reviews": [
+      {
+        "file": "supabase/migrations/20261204300000_safety_operation_signals.sql",
+        "line": 213
+      }
+    ],
+    "public.manage_signal_review": [
+      {
+        "file": "supabase/migrations/20261204300000_safety_operation_signals.sql",
+        "line": 231
+      }
+    ],
+    "member_private.queue_safety_event": [
+      {
+        "file": "supabase/migrations/20261205000000_penalty_corrections.sql",
+        "line": 21
+      }
+    ],
+    "public.begin_penalty_correction": [
+      {
+        "file": "supabase/migrations/20261205000000_penalty_corrections.sql",
+        "line": 46
+      }
+    ],
+    "public.correct_safety_penalty": [
+      {
+        "file": "supabase/migrations/20261205000000_penalty_corrections.sql",
+        "line": 67
+      }
+    ],
+    "member_private.attachment_owner": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 27
+      }
+    ],
+    "public.prepare_safety_attachment": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 52
+      }
+    ],
+    "public.finish_safety_attachment": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 78
+      }
+    ],
+    "public.list_my_safety_attachments": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 93
+      }
+    ],
+    "public.read_my_safety_attachment": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 104
+      }
+    ],
+    "member_private.attachment_reviewer": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 129
+      }
+    ],
+    "public.begin_attachment_read": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 146
+      }
+    ],
+    "public.authorize_attachment_read": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 164
+      }
+    ],
+    "public.complete_attachment_read": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 194
+      }
+    ],
+    "public.record_safety_attachment_download": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 216
+      }
+    ],
+    "public.list_assigned_safety_attachments": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 231
+      }
+    ],
+    "member_private.start_sensitive_intent": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 6
+      }
+    ],
+    "member_private.take_sensitive_intent": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 24
+      }
+    ],
+    "member_private.safety_object_lock": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 54
+      }
+    ],
+    "member_private.prevent_recovered_object_reference": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 58
+      }
+    ],
+    "member_private.safety_orphan_unreferenced": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 80
+      }
+    ],
+    "public.list_safety_orphans": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 89
+      }
+    ],
+    "public.begin_safety_orphan_recovery": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 110
+      }
+    ],
+    "public.claim_safety_orphan": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 133
+      }
+    ],
+    "public.finish_safety_orphan": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 162
+      }
+    ],
+    "member_private.observe_message_content_signal": [
+      {
+        "file": "supabase/migrations/20261205040000_message_content_signals.sql",
+        "line": 10
+      }
+    ],
+    "member_private.verification_mutation_operator": [
+      {
+        "file": "supabase/migrations/20261205050000_verification_review_intents.sql",
+        "line": 9
+      }
+    ],
+    "public.begin_verification_mutation": [
+      {
+        "file": "supabase/migrations/20261205050000_verification_review_intents.sql",
+        "line": 40
+      }
+    ],
+    "public.execute_verification_mutation": [
+      {
+        "file": "supabase/migrations/20261205050000_verification_review_intents.sql",
+        "line": 52
+      }
+    ],
+    "member_private.admin_mfa_removal_operator": [
+      {
+        "file": "supabase/migrations/20261205060000_admin_mfa_removal.sql",
+        "line": 30
+      },
+      {
+        "file": "supabase/migrations/20261205090000_admin_recovery_access_gate.sql",
+        "line": 19
+      }
+    ],
+    "public.begin_admin_mfa_removal": [
+      {
+        "file": "supabase/migrations/20261205060000_admin_mfa_removal.sql",
+        "line": 48
+      }
+    ],
+    "public.authorize_admin_mfa_removal": [
+      {
+        "file": "supabase/migrations/20261205060000_admin_mfa_removal.sql",
+        "line": 56
+      }
+    ],
+    "public.complete_admin_mfa_removal": [
+      {
+        "file": "supabase/migrations/20261205060000_admin_mfa_removal.sql",
+        "line": 72
+      }
+    ],
+    "public.admin_mfa_session_ready": [
+      {
+        "file": "supabase/migrations/20261205060000_admin_mfa_removal.sql",
+        "line": 89
+      },
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 80
+      }
+    ],
+    "member_private.recovery_actor": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 44
+      }
+    ],
+    "member_private.recovery_blocks_admin": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 59
+      }
+    ],
+    "public.request_admin_mfa_recovery": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 106
+      }
+    ],
+    "member_private.recovery_operator": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 122
+      }
+    ],
+    "public.begin_admin_mfa_recovery_step": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 148
+      }
+    ],
+    "public.apply_admin_mfa_recovery_step": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 156
+      }
+    ],
+    "public.admin_mfa_recovery_auth_work": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 176
+      }
+    ],
+    "public.finish_admin_mfa_recovery_work": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 201
+      }
+    ],
+    "public.admin_mfa_recovery_status": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 223
+      },
+      {
+        "file": "supabase/migrations/20261205080000_admin_mfa_recovery_sessions.sql",
+        "line": 56
+      }
+    ],
+    "member_private.revoke_recovery_sessions_on_admin_stop": [
+      {
+        "file": "supabase/migrations/20261205080000_admin_mfa_recovery_sessions.sql",
+        "line": 19
+      }
+    ],
+    "public.issue_admin_mfa_recovery_session": [
+      {
+        "file": "supabase/migrations/20261205080000_admin_mfa_recovery_sessions.sql",
+        "line": 36
+      }
+    ]
+  },
+  "relations": {
+    "public.accounts": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 6
+      }
+    ],
+    "public.account_private": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 24
+      }
+    ],
+    "public.profiles": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 36
+      }
+    ],
+    "public.entitlements": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 46
+      }
+    ],
+    "public.admin_roles": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 59
+      }
+    ],
+    "public.admin_permissions": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 64
+      }
+    ],
+    "public.admin_role_permissions": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 69
+      }
+    ],
+    "public.admins": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 74
+      }
+    ],
+    "public.verification_requests": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 84
+      }
+    ],
+    "public.daily_like_balances": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 3
+      }
+    ],
+    "public.likes": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 11
+      }
+    ],
+    "public.skips": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 29
+      }
+    ],
+    "public.matches": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 37
+      }
+    ],
+    "public.conversations": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 52
+      }
+    ],
+    "public.conversation_members": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 59
+      }
+    ],
+    "public.messages": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 66
+      }
+    ],
+    "public.blocks": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 78
+      }
+    ],
+    "public.reports": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 86
+      }
+    ],
+    "public.report_evidence": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 99
+      }
+    ],
+    "public.audit_logs": [
+      {
+        "file": "supabase/migrations/20261128020000_matching_tables.sql",
+        "line": 108
+      }
+    ],
+    "public.verification_documents": [
+      {
+        "file": "supabase/migrations/20261129030000_verification_storage.sql",
+        "line": 23
+      }
+    ],
+    "public.profile_photos": [
+      {
+        "file": "supabase/migrations/20261130070100_profile_photos.sql",
+        "line": 5
+      }
+    ],
+    "public.verification_review_events": [
+      {
+        "file": "supabase/migrations/20261130080000_verification_workspace.sql",
+        "line": 3
+      }
+    ],
+    "member_private.discovery_state": [
+      {
+        "file": "supabase/migrations/20261203090000_discovery.sql",
+        "line": 7
+      }
+    ],
+    "member_private.like_receipts": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 7
+      }
+    ],
+    "member_private.matching_events": [
+      {
+        "file": "supabase/migrations/20261203095000_matching_ui.sql",
+        "line": 13
+      }
+    ],
+    "member_private.chat_receipts": [
+      {
+        "file": "supabase/migrations/20261203100000_messaging_workspace.sql",
+        "line": 3
+      }
+    ],
+    "member_private.date_invitations": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 2
+      }
+    ],
+    "member_private.date_invitation_events": [
+      {
+        "file": "supabase/migrations/20261203110000_date_invitations.sql",
+        "line": 25
+      }
+    ],
+    "public.user_settings": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 3
+      }
+    ],
+    "public.notification_settings": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 10
+      }
+    ],
+    "public.footprints": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 21
+      }
+    ],
+    "public.favorites": [
+      {
+        "file": "supabase/migrations/20261204120000_member_activity.sql",
+        "line": 30
+      }
+    ],
+    "member_private.activity_block_boundaries": [
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 4
+      }
+    ],
+    "member_private.support_inquiries": [
+      {
+        "file": "supabase/migrations/20261204170000_support_inquiries.sql",
+        "line": 2
+      }
+    ],
+    "member_private.safety_signal_rules": [
+      {
+        "file": "supabase/migrations/20261204190000_passive_safety_signals.sql",
+        "line": 2
+      }
+    ],
+    "member_private.safety_signals": [
+      {
+        "file": "supabase/migrations/20261204190000_passive_safety_signals.sql",
+        "line": 11
+      }
+    ],
+    "member_private.report_photo_objects": [
+      {
+        "file": "supabase/migrations/20261204210000_photo_report_objects.sql",
+        "line": 13
+      }
+    ],
+    "member_private.support_inquiry_replies": [
+      {
+        "file": "supabase/migrations/20261204220000_inquiry_replies.sql",
+        "line": 3
+      }
+    ],
+    "member_private.safety_penalties": [
+      {
+        "file": "supabase/migrations/20261204230000_safety_penalties.sql",
+        "line": 7
+      }
+    ],
+    "member_private.safety_appeals": [
+      {
+        "file": "supabase/migrations/20261204240000_safety_appeals.sql",
+        "line": 5
+      }
+    ],
+    "member_private.account_withdrawals": [
+      {
+        "file": "supabase/migrations/20261204250000_account_withdrawal.sql",
+        "line": 2
+      }
+    ],
+    "member_private.admin_action_intents": [
+      {
+        "file": "supabase/migrations/20261204280000_verification_step_up.sql",
+        "line": 3
+      }
+    ],
+    "member_private.report_photo_recovery_events": [
+      {
+        "file": "supabase/migrations/20261204290000_photo_evidence_recovery.sql",
+        "line": 15
+      }
+    ],
+    "member_private.safety_action_buckets": [
+      {
+        "file": "supabase/migrations/20261204300000_safety_operation_signals.sql",
+        "line": 4
+      }
+    ],
+    "member_private.safety_penalty_corrections": [
+      {
+        "file": "supabase/migrations/20261205000000_penalty_corrections.sql",
+        "line": 12
+      }
+    ],
+    "member_private.safety_case_attachments": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 7
+      }
+    ],
+    "member_private.safety_orphan_recoveries": [
+      {
+        "file": "supabase/migrations/20261205030000_safety_orphan_recovery.sql",
+        "line": 41
+      }
+    ],
+    "member_private.admin_mfa_removals": [
+      {
+        "file": "supabase/migrations/20261205060000_admin_mfa_removal.sql",
+        "line": 8
+      }
+    ],
+    "member_private.admin_mfa_recovery_gate": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 4
+      }
+    ],
+    "member_private.admin_mfa_recoveries": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 5
+      }
+    ],
+    "member_private.admin_mfa_recovery_events": [
+      {
+        "file": "supabase/migrations/20261205070000_admin_mfa_recovery.sql",
+        "line": 21
+      }
+    ],
+    "member_private.admin_mfa_recovery_sessions": [
+      {
+        "file": "supabase/migrations/20261205080000_admin_mfa_recovery_sessions.sql",
+        "line": 2
+      }
+    ]
+  },
+  "policies": {
+    "public.accounts.accounts_read_own": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 140
+      }
+    ],
+    "public.account_private.private_read_own": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 142
+      }
+    ],
+    "public.profiles.profiles_read": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 144
+      }
+    ],
+    "public.profiles.profiles_edit_own": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 147
+      }
+    ],
+    "public.entitlements.entitlements_read_own": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 150
+      }
+    ],
+    "public.verification_requests.verification_read_own": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 152
+      }
+    ],
+    "public.admins.admin_read_own_assignment": [
+      {
+        "file": "supabase/migrations/20261128010000_member_foundation.sql",
+        "line": 154
+      }
+    ],
+    "public.likes.likes_party_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 12
+      }
+    ],
+    "public.skips.skips_owner_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 17
+      }
+    ],
+    "public.matches.matches_party_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 19
+      }
+    ],
+    "public.conversations.conversations_party_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 24
+      }
+    ],
+    "public.conversation_members.conversation_members_party_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 26
+      }
+    ],
+    "public.messages.messages_party_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 28
+      }
+    ],
+    "public.blocks.blocks_owner_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 30
+      }
+    ],
+    "public.reports.reports_owner_read": [
+      {
+        "file": "supabase/migrations/20261128020200_matching_policies.sql",
+        "line": 32
+      }
+    ],
+    "storage.objects.verification_objects_deny": [
+      {
+        "file": "supabase/migrations/20261129030000_verification_storage.sql",
+        "line": 7
+      }
+    ],
+    "storage.buckets.verification_bucket_deny": [
+      {
+        "file": "supabase/migrations/20261129030000_verification_storage.sql",
+        "line": 10
+      }
+    ],
+    "public.profiles.profiles_active_session": [
+      {
+        "file": "supabase/migrations/20261204130000_member_activity_guard.sql",
+        "line": 61
+      }
+    ],
+    "storage.objects.report_photo_evidence_private": [
+      {
+        "file": "supabase/migrations/20261204270000_photo_session_gate.sql",
+        "line": 3
+      }
+    ],
+    "storage.objects.safety_case_attachments_deny": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 4
+      }
+    ],
+    "public.admins.admin_assignment_current_session": [
+      {
+        "file": "supabase/migrations/20261205100000_admin_recovery_assignment_rls.sql",
+        "line": 2
+      }
+    ]
+  },
+  "buckets": {
+    "verification-documents": [
+      {
+        "file": "supabase/migrations/20261129030000_verification_storage.sql",
+        "line": 3
+      }
+    ],
+    "profile-photos": [
+      {
+        "file": "supabase/migrations/20261130070100_profile_photos.sql",
+        "line": 2
+      }
+    ],
+    "report-photo-evidence": [
+      {
+        "file": "supabase/migrations/20261204210000_photo_report_objects.sql",
+        "line": 2
+      }
+    ],
+    "safety-case-attachments": [
+      {
+        "file": "supabase/migrations/20261205010000_safety_case_attachments.sql",
+        "line": 2
+      }
+    ]
+  },
+  "http": {
+    "review:POST:/api/verification/status": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/queue": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/reviewers": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/detail": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/decision": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/unassign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/view": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/attachment-upload": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/attachment-read": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/orphan-recover": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/mfa-remove": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "review:POST:/api/verification/mfa-recovery-execute": [
+      {
+        "file": "server/verification.mjs",
+        "line": 14
+      }
+    ],
+    "legacy:POST:/api/verification/list": [
+      {
+        "file": "server/verification.mjs",
+        "line": 13
+      }
+    ],
+    "legacy:POST:/api/verification/assign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 13
+      }
+    ],
+    "legacy:POST:/api/verification/sign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 13
+      }
+    ],
+    "legacy:POST:/api/verification/decide": [
+      {
+        "file": "server/verification.mjs",
+        "line": 13
+      }
+    ],
+    "legacy:POST:/api/verification/resubmit": [
+      {
+        "file": "server/verification.mjs",
+        "line": 13
+      }
+    ],
+    "legacy:POST:/api/verification/delete": [
+      {
+        "file": "server/verification.mjs",
+        "line": 13
+      }
+    ],
+    "legacy:POST:/api/verification/audit": [
+      {
+        "file": "server/verification.mjs",
+        "line": 13
+      }
+    ],
+    "review:POST:/api/verification/assign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 90
+      }
+    ],
+    "review:POST:/api/verification/audit": [
+      {
+        "file": "server/verification.mjs",
+        "line": 90
+      }
+    ],
+    "review:POST:/api/verification/delete": [
+      {
+        "file": "server/verification.mjs",
+        "line": 90
+      }
+    ],
+    "review:POST:/api/verification/submit": [
+      {
+        "file": "server/verification.mjs",
+        "line": 176
+      }
+    ],
+    "legacy:POST:/api/verification/submit": [
+      {
+        "file": "server/verification.mjs",
+        "line": 176
+      }
+    ],
+    "photo:POST:/api/profile-photos?evidence-read": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 43
+      }
+    ],
+    "photo:POST:/api/profile-photos?report": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 56
+      }
+    ],
+    "photo:GET:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 103
+      }
+    ],
+    "photo:DELETE:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 110
+      }
+    ],
+    "photo:PUT:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 115
+      }
+    ],
+    "photo:POST:/api/profile-photos": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 122
+      }
+    ]
+  },
+  "rpcCalls": {
+    "begin_verification_mutation": [
+      {
+        "file": "admin/verification.ts",
+        "line": 146
+      }
+    ],
+    "begin_verification_step_up": [
+      {
+        "file": "admin/verification.ts",
+        "line": 147
+      }
+    ],
+    "current_member_session_live": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 40
+      },
+      {
+        "file": "server/verification.mjs",
+        "line": 98
+      }
+    ],
+    "authorize_photo_evidence": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 45
+      }
+    ],
+    "admin_mfa_session_ready": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 52
+      },
+      {
+        "file": "server/verification.mjs",
+        "line": 101
+      }
+    ],
+    "begin_photo_report": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 59
+      }
+    ],
+    "claim_photo_evidence": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 63
+      }
+    ],
+    "finish_photo_evidence": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 69
+      }
+    ],
+    "profile_photo_action": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 95
+      }
+    ],
+    "verification_action": [
+      {
+        "file": "server/verification.mjs",
+        "line": 108
+      }
+    ],
+    "verification_workspace": [
+      {
+        "file": "server/verification.mjs",
+        "line": 119
+      }
+    ],
+    "prepare_safety_attachment": [
+      {
+        "file": "server/verification.mjs",
+        "line": 136
+      }
+    ],
+    "finish_safety_attachment": [
+      {
+        "file": "server/verification.mjs",
+        "line": 147
+      }
+    ],
+    "record_safety_attachment_download": [
+      {
+        "file": "server/verification.mjs",
+        "line": 169
+      }
+    ],
+    "apply_admin_mfa_recovery_step": [
+      {
+        "file": "server/verification.mjs",
+        "line": 224
+      }
+    ],
+    "admin_mfa_recovery_auth_work": [
+      {
+        "file": "server/verification.mjs",
+        "line": 227
+      }
+    ],
+    "finish_admin_mfa_recovery_work": [
+      {
+        "file": "server/verification.mjs",
+        "line": 235
+      }
+    ],
+    "authorize_admin_mfa_removal": [
+      {
+        "file": "server/verification.mjs",
+        "line": 242
+      }
+    ],
+    "complete_admin_mfa_removal": [
+      {
+        "file": "server/verification.mjs",
+        "line": 251
+      }
+    ],
+    "claim_safety_orphan": [
+      {
+        "file": "server/verification.mjs",
+        "line": 257
+      }
+    ],
+    "finish_safety_orphan": [
+      {
+        "file": "server/verification.mjs",
+        "line": 265
+      }
+    ],
+    "consume_verification_step_up": [
+      {
+        "file": "server/verification.mjs",
+        "line": 272
+      }
+    ],
+    "check_verification_view": [
+      {
+        "file": "server/verification.mjs",
+        "line": 283
+      }
+    ],
+    "execute_verification_mutation": [
+      {
+        "file": "server/verification.mjs",
+        "line": 296
+      }
+    ]
+  },
+  "dispatchConditions": {
+    "attachment-upload": [
+      {
+        "file": "server/verification.mjs",
+        "line": 125
+      },
+      {
+        "file": "server/verification.mjs",
+        "line": 127
+      }
+    ],
+    "attachment-read": [
+      {
+        "file": "server/verification.mjs",
+        "line": 125
+      }
+    ],
+    "submit": [
+      {
+        "file": "server/verification.mjs",
+        "line": 176
+      }
+    ],
+    "assign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 217
+      }
+    ],
+    "mfa-recovery-execute": [
+      {
+        "file": "server/verification.mjs",
+        "line": 219
+      }
+    ],
+    "mfa-remove": [
+      {
+        "file": "server/verification.mjs",
+        "line": 239
+      }
+    ],
+    "orphan-recover": [
+      {
+        "file": "server/verification.mjs",
+        "line": 255
+      }
+    ],
+    "view": [
+      {
+        "file": "server/verification.mjs",
+        "line": 278
+      }
+    ],
+    "sign": [
+      {
+        "file": "server/verification.mjs",
+        "line": 303
+      }
+    ],
+    "delete": [
+      {
+        "file": "server/verification.mjs",
+        "line": 309
+      }
+    ]
+  },
+  "serviceCalls": {
+    "verification_action": [
+      {
+        "file": "server/verification.mjs",
+        "line": 108
+      }
+    ],
+    "verification_workspace": [
+      {
+        "file": "server/verification.mjs",
+        "line": 119
+      }
+    ],
+    "finish_safety_attachment": [
+      {
+        "file": "server/verification.mjs",
+        "line": 147
+      }
+    ],
+    "record_safety_attachment_download": [
+      {
+        "file": "server/verification.mjs",
+        "line": 169
+      }
+    ],
+    "admin_mfa_recovery_auth_work": [
+      {
+        "file": "server/verification.mjs",
+        "line": 227
+      }
+    ],
+    "finish_admin_mfa_recovery_work": [
+      {
+        "file": "server/verification.mjs",
+        "line": 235
+      }
+    ],
+    "complete_admin_mfa_removal": [
+      {
+        "file": "server/verification.mjs",
+        "line": 251
+      }
+    ],
+    "finish_safety_orphan": [
+      {
+        "file": "server/verification.mjs",
+        "line": 265
+      }
+    ],
+    "claim_photo_evidence": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 63
+      }
+    ],
+    "finish_photo_evidence": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 69
+      }
+    ],
+    "profile_photo_action": [
+      {
+        "file": "server/profile-photos.mjs",
+        "line": 95
+      }
+    ]
+  }
+}

@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
+import { createHash,randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { Readable } from 'node:stream'
 import { URL } from 'node:url'
@@ -34,6 +34,63 @@ export function createProfilePhotoHandler({url,publishableKey,serviceKey}) {
       const target=route.searchParams.get('target')??user.id
       const replacement=route.searchParams.get('replace')
       if([photo,target,replacement].some(id=>id!==null && !uuid.test(id))) throw new PhotoError(400)
+      const authenticated=()=>createClient(url,publishableKey,{
+        ...options,global:{headers:{Authorization:'Bearer '+bearer[1]}},
+      })
+      const session=await authenticated().rpc('current_member_session_live')
+      if(session.error||session.data!==true)throw new PhotoError(401)
+      const evidenceStorage=server.storage.from('report-photo-evidence')
+      if(request.method==='POST'&&route.searchParams.has('evidence-read')){
+        const body=JSON.parse((await readBody(request,2048)).toString('utf8'))
+        const access=await authenticated().rpc('authorize_photo_evidence',{p_report:body.report,p_reason:body.reason})
+        if(access.error||!access.data)throw new PhotoError(403)
+        const object=await evidenceStorage.download(access.data.path)
+        if(object.error)throw new PhotoError(404)
+        const bytes=Buffer.from(await object.data.arrayBuffer())
+        if(bytes.length!==access.data.bytes||createHash('sha256').update(bytes).digest('hex')!==access.data.sha256)
+          throw new PhotoError(503)
+        const readiness=await authenticated().rpc('admin_mfa_session_ready')
+        if(readiness.error||readiness.data!==true)throw new PhotoError(403)
+        return new Response(bytes,{headers:{...headers,'Content-Type':'image/webp'}})
+      }
+      if(request.method==='POST'&&photo&&route.searchParams.has('report')){
+        const operation=route.searchParams.get('report')
+        if(!uuid.test(operation))throw new PhotoError(400)
+        const reservation=await authenticated().rpc('begin_photo_report',{p_photo:photo,p_operation:operation})
+        if(reservation.error)throw new PhotoError(403)
+        const id=reservation.data.evidence
+        if(reservation.data.state==='ready')return json({id},201)
+        const claim=await server.rpc('claim_photo_evidence',{p_evidence:id,p_actor:user.id})
+        if(claim.error)throw new PhotoError(503)
+        const pending=claim.data
+        if(pending.state==='ready')return json({id},201)
+        if(pending.state==='busy')throw new PhotoError(409)
+        const finish=async fields=>{
+          const result=await server.rpc('finish_photo_evidence',{p_evidence:id,p_lease:pending.lease,...fields})
+          if(result.error||result.data!==true)throw new PhotoError(503)
+        }
+        try{
+          let object=await evidenceStorage.download(pending.destination)
+          if(object.error){
+            const source=await storage.download(pending.source)
+            if(source.error)throw new PhotoError(404)
+            const upload=await evidenceStorage.upload(pending.destination,source.data,{
+              upsert:false,contentType:'image/webp',cacheControl:'0',
+            })
+            object=upload.error?await evidenceStorage.download(pending.destination):source
+          }
+          if(object.error)throw new PhotoError(503)
+          const bytes=Buffer.from(await object.data.arrayBuffer())
+          if((await sharp(bytes,{failOn:'warning',limitInputPixels:16_000_000}).metadata()).format!=='webp')
+            throw new PhotoError(415)
+          await finish({p_sha:createHash('sha256').update(bytes).digest('hex'),p_bytes:bytes.length})
+          return json({id},201)
+        }catch(error){
+          await finish({p_error:error?.status===404?'source_missing':error?.status===415?'integrity':'storage'}).catch(()=>{})
+          throw error
+        }
+
+      }
       const call=async (action,params={})=>{
         const reply=await server.rpc('profile_photo_action',{actor:user.id,action,...params})
         if(reply.error) throw new PhotoError(503)

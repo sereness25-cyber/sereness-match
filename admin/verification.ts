@@ -122,7 +122,8 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
       const panel=root.querySelector('[data-review-image-panel]')
       panel?.replaceChildren()
       clear()
-      void ask('view',{request:button.dataset.request,document:button.dataset.reviewImage}).then(response=>response.blob()).then(blob=>{
+      const query={request:button.dataset.request,document:button.dataset.reviewImage}
+      void stepUp('verification.view',query.document).then(intent=>ask('view',query,{intent})).then(response=>response.blob()).then(blob=>{
         if(epoch!==viewEpoch || !panel?.isConnected) return
         clear()
         imageUrl=URL.createObjectURL(blob)
@@ -140,6 +141,22 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
     }
   }
   let busy=false
+  const stepUp=async(operation:string,target:string,payload?:Record<string,unknown>)=>{
+    const request=payload
+      ?client.rpc('begin_verification_mutation',{p_action:operation,p_request:target,p_payload:payload})
+      :client.rpc('begin_verification_step_up',{p_operation:operation,p_document:target})
+    const started=await request.abortSignal(controller.signal)
+    if(started.error)throw started.error
+    const factors=await client.auth.mfa.listFactors()
+    const factor=factors.data?.totp.find(item=>item.status==='verified')
+    if(!factor){say('通報ケース管理で認証アプリを登録してください。');throw new Error('authenticator required')}
+    const code=window.prompt('この操作用の認証コードを入力してください。')
+    if(!code||!/^\d{6}$/.test(code)||controller.signal.aborted)throw new Error('verification cancelled')
+    const verified=await client.auth.mfa.challengeAndVerify({factorId:factor.id,code})
+    if(verified.error)throw verified.error
+    return started.data as string
+  }
+
   const submit=(event:Event)=>{
     const form=event.target
     if(!(form instanceof HTMLFormElement)) return
@@ -163,10 +180,14 @@ export function mountVerificationAdmin(root:Element,key:string,goBack:()=>void) 
       } else if(operation && form.dataset.request && idPattern.test(form.dataset.request)) {
         const query:Record<string,string>={request:form.dataset.request}
         if(form.dataset.document) query.document=form.dataset.document
-        await get(operation,query,{
+        const payload={
           ...data,reason:operation==='delete'?'retention':'queue_assignment',checks:data.checks==='on',
           internal_code:data.internal_code||null,
-        })
+        }
+        const intent=operation==='delete'&&query.document
+          ? await stepUp('verification.delete',query.document)
+          : await stepUp(operation,query.request,payload)
+        await get(operation,query,{...payload,intent})
         await list()
         say('審査操作を記録しました。')
       }

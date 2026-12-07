@@ -1,5 +1,6 @@
 import './style.css'
 import { mountVerificationAdmin } from './verification'
+import { mountReportAdmin } from './report-cases'
 
 const sections = [
   { title:'ダッシュボード', columns:['指標','件数'], rows:[['登録会員', '6'],['審査待ち','2'],['新着通報','1']] },
@@ -23,7 +24,7 @@ function render(index:number) {
   const section=sections[index] ?? sections[0]
   app.innerHTML='<header><strong>Sereness Match</strong><span>管理者デモ</span></header><div class="layout"><nav aria-label="管理メニュー">'+
     sections.map((s,i)=>'<a href="#'+i+'"'+(s===section?' aria-current="page"':'')+'>'+s.title+'</a>').join('')+
-    (import.meta.env.DEV?'<a href="#verification">確認書類の審査</a>':'')+
+    (import.meta.env.DEV?'<a href="#verification">確認書類の審査</a><a href="#reports">通報ケース管理</a>':'')+
     '</nav><main><h1>'+section.title+'</h1><p>架空データの表示確認</p><table><thead><tr>'+
     section.columns.map(c=>'<th scope="col">'+c+'</th>').join('')+'</tr></thead><tbody>'+
     section.rows.map(row=>'<tr>'+row.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table></main></div>'
@@ -31,6 +32,10 @@ function render(index:number) {
 const route = () => {
   unmountVerification?.()
   unmountVerification=undefined
+  if(import.meta.env.DEV && location.hash==='#reports') {
+    unmountVerification=mountReportAdmin(app,import.meta.env.VITE_LOCAL_VERIFICATION_KEY??'')
+    return
+  }
   if(import.meta.env.DEV && location.hash==='#verification') {
     unmountVerification=mountVerificationAdmin(app,import.meta.env.VITE_LOCAL_VERIFICATION_KEY??'',()=>{location.hash='0'})
     return

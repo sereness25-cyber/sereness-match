@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export function mountProfilePhotos(container:HTMLElement, client:SupabaseClient, target:string, editable:boolean, preview:boolean,
-  updated:()=>void) {
+  updated:()=>void, reportable=false) {
   const controller=new AbortController()
   const urls=new Set<string>()
   const request=async (params:Record<string,string>, method='GET', body?:BodyInit, mime?:string)=>{
@@ -68,6 +68,23 @@ export function mountProfilePhotos(container:HTMLElement, client:SupabaseClient,
         urls.add(url)
         image.src=url
       }).catch(()=>{ if(!controller.signal.aborted) image.alt='写真を読み込めませんでした' })
+      if(reportable){
+        let operationId:string|undefined
+        const report=document.createElement('button')
+        report.type='button';report.textContent='この写真を通報'
+        report.onclick=()=>{
+          if(report.disabled||!window.confirm('不適切な画像として運営へ通報しますか？'))return
+          operationId??=crypto.randomUUID()
+          report.disabled=true
+          void request({photo:id,report:operationId},'POST').then(()=>{
+            if(!controller.signal.aborted)announcement.textContent='写真を保全し、通報を受け付けました。'
+          }).catch(()=>{
+            report.disabled=false
+            if(!controller.signal.aborted)announcement.textContent='写真を保全できませんでした。もう一度お試しください。'
+          })
+        }
+        figure.append(report)
+      }
       if(!editable) continue
       const reorder=async (destination:number)=>{
         const order=items.slice()

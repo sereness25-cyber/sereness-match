@@ -14,7 +14,7 @@ select id,'daily_likes_20',case when email='c-bob@example.com' then 'gender_poli
 from auth.users where email in ('c-bob@example.com','c-premium@example.com','c-support@example.com');
 
 insert into public.admin_roles(code,name) values ('fixture_report_reviewer','架空通報担当'),('fixture_other_admin','架空担当外');
-insert into public.admin_permissions(code,description) values ('reports.evidence.read','担当通報の証拠閲覧');
+insert into public.admin_permissions(code,description) values ('reports.evidence.read','担当通報の証拠閲覧') on conflict(code) do nothing;
 insert into public.admin_role_permissions(role_id,permission_id)
 select r.id,p.id from public.admin_roles r cross join public.admin_permissions p
 where r.code='fixture_report_reviewer' and p.code='reports.evidence.read';

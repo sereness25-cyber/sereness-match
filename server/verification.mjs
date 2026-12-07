@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
+import { createHash,randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { Readable } from 'node:stream'
 import { URL } from 'node:url'
@@ -11,7 +11,7 @@ const { Request, Response } = globalThis
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const formats = new Map([['image/jpeg', 'jpeg'], ['image/png', 'png']])
 const actions = new Set(['list', 'assign', 'sign', 'decide', 'resubmit', 'delete', 'audit'])
-const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view'])
+const workspaceActions = new Set(['status','queue','reviewers','detail','decision','unassign','view','attachment-upload','attachment-read','orphan-recover','mfa-remove','mfa-recovery-execute'])
 class RequestError extends Error {
   constructor(status) {
     super('verification request rejected')
@@ -64,6 +64,7 @@ export function createVerificationHandler({
   url, publishableKey, serviceKey, maxBytes = 10 * 1024 * 1024, signedSeconds = 60,
   allowedMimeTypes = [...formats.keys()],
   workspaceOnly = false,
+  enableIsolatedMfaRecovery = false,
 }) {
   if (new URL(url).origin !== 'http://127.0.0.1:54321' || !publishableKey?.startsWith('sb_publishable_') || !serviceKey ||
       !Number.isInteger(signedSeconds) || signedSeconds < 1 || signedSeconds > 60 ||
@@ -91,6 +92,15 @@ export function createVerificationHandler({
       if (!bearer) throw new RequestError(401)
       const { data: { user }, error } = await auth.auth.getUser(bearer[1])
       if (error || !user) throw new RequestError(401)
+      const userApi=createClient(url,publishableKey,{
+        ...options,global:{headers:{Authorization:'Bearer '+bearer[1]}},
+      })
+      const active=await userApi.rpc('current_member_session_live')
+      if(active.error||active.data!==true)throw new RequestError(401)
+      if (actions.has(action) || ['queue','reviewers','detail','view','unassign','decision'].includes(action)) {
+        const readiness=await userApi.rpc('admin_mfa_session_ready')
+        if (readiness.error || readiness.data!==true) throw new RequestError(403)
+      }
       const requestId = route.searchParams.get('request')
       const documentId = route.searchParams.get('document')
       if ([requestId, documentId].some(id => id !== null && !uuid.test(id))) throw new RequestError(400)
@@ -112,6 +122,57 @@ export function createVerificationHandler({
         if (reply.error) throw new RequestError(503)
         return requireData(reply.data)
       }
+      if(action==='attachment-upload'||action==='attachment-read'){
+        const attachments=server.storage.from('safety-case-attachments')
+        if(action==='attachment-upload'){
+          const kind=route.searchParams.get('kind')
+          const caseId=route.searchParams.get('case')
+          const operation=route.searchParams.get('operation')
+          const reply=route.searchParams.get('reply')
+          if(!['inquiry','appeal'].includes(kind)||!uuid.test(caseId??'')||!uuid.test(operation??'')
+            ||(reply!==null&&!uuid.test(reply)))throw new RequestError(400)
+          const {bytes,mime}=await validatedImage(request,2*1024*1024)
+          const digest=createHash('sha256').update(bytes).digest('hex')
+          const prepared=await userApi.rpc('prepare_safety_attachment',{
+            p_kind:kind,p_case:caseId,p_operation:operation,p_mime:mime,p_sha:digest,p_bytes:bytes.length,p_reply:reply,
+          })
+          if(prepared.error||!prepared.data)throw new RequestError(403)
+          const id=prepared.data
+          const written=await attachments.upload(id,bytes,{contentType:mime,upsert:false,cacheControl:'0'})
+          if(written.error){
+            const prior=await attachments.download(id)
+            if(prior.error||createHash('sha256').update(Buffer.from(await prior.data.arrayBuffer())).digest('hex')!==digest)
+              throw new RequestError(503)
+          }
+          const finished=await server.rpc('finish_safety_attachment',{p_id:id,p_owner:user.id})
+          if(finished.error||finished.data!==true)throw new RequestError(503)
+          return result({id},201)
+        }
+        const item=route.searchParams.get('id')
+        if(!uuid.test(item??''))throw new RequestError(400)
+        let input
+        try{input=JSON.parse(await readBody(request,1024))}catch{throw new RequestError(400)}
+        const intent=input?.intent
+        if(intent!=null&&!uuid.test(intent))throw new RequestError(400)
+        const allowed=await userApi.rpc(intent?'authorize_attachment_read':'read_my_safety_attachment',
+          intent?{p_id:item,p_intent:intent}:{p_id:item})
+        if(allowed.error||!allowed.data)throw new RequestError(403)
+        const object=await attachments.download(item)
+        if(object.error)throw new RequestError(404)
+        const bytes=Buffer.from(await object.data.arrayBuffer())
+        if(bytes.length!==allowed.data.bytes||createHash('sha256').update(bytes).digest('hex')!==allowed.data.sha256)
+          throw new RequestError(503)
+        const check=await userApi.rpc(intent?'complete_attachment_read':'read_my_safety_attachment',
+          intent?{p_id:item,p_intent:intent}:{p_id:item})
+        if(check.error||!check.data)throw new RequestError(403)
+        if(intent){
+          const logged=await server.rpc('record_safety_attachment_download',{p_id:item,p_intent:intent,p_actor:user.id})
+          if(logged.error)throw new RequestError(503)
+        }
+        return new Response(bytes,{headers:{'Content-Type':allowed.data.mime,'Cache-Control':'private, no-store',
+          'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}})
+      }
+
       if (action === 'submit') {
         const kind = route.searchParams.get('kind')
         const type = route.searchParams.get('type')
@@ -154,15 +215,89 @@ export function createVerificationHandler({
       }
       if (!data || typeof data !== 'object' || Array.isArray(data) ||
           (action === 'assign' && !uuid.test(data.admin ?? ''))) throw new RequestError(400)
+
+      if (action === 'mfa-recovery-execute') {
+        if (!enableIsolatedMfaRecovery) throw new RequestError(404)
+        const {request:recovery,intent}=data
+        if (!uuid.test(recovery ?? '') || !uuid.test(intent ?? '')) throw new RequestError(400)
+        const args={p_request:recovery,p_intent:intent}
+        const started=await userApi.rpc('apply_admin_mfa_recovery_step',{...args,p_action:'execute'})
+        if (started.error || started.data!=='executing') throw new RequestError(403)
+        const workArgs={...args,p_executor:user.id}
+        const work=await server.rpc('admin_mfa_recovery_auth_work',workArgs)
+        if (work.error || !work.data) throw new RequestError(403)
+        for (const factorId of work.data.factors) {
+          try {
+            const attempt=await server.auth.admin.mfa.deleteFactor({userId:work.data.actor,id:factorId})
+            if (attempt.error) break
+          } catch { break }
+        }
+        const finished=await server.rpc('finish_admin_mfa_recovery_work',workArgs)
+        if (finished.error || finished.data!==true) throw new RequestError(503)
+        return result({state:'reenroll'})
+      }
+      if (action === 'mfa-remove') {
+        const {factor,intent}=data
+        if (!uuid.test(factor ?? '') || !uuid.test(intent ?? '')) throw new RequestError(400)
+        const allowed=await userApi.rpc('authorize_admin_mfa_removal',{p_factor:factor,p_intent:intent})
+        if (allowed.data===true) {
+          try {
+            await globalThis.fetch(new URL('/auth/v1/factors/'+factor,url),{
+              method:'DELETE',headers:{apikey:publishableKey,Authorization:'Bearer '+bearer[1]},
+              signal:globalThis.AbortSignal.timeout(10000),
+            })
+          } catch { /* Completion checks the actual Auth state after an ambiguous failure. */ }
+        }
+        const done=await server.rpc('complete_admin_mfa_removal',{p_actor:user.id,p_factor:factor,p_intent:intent})
+        if (done.error || done.data!==true) throw new RequestError(allowed.data===true?503:403)
+        return result({removed:true})
+      }
+      if (action === 'orphan-recover') {
+        if (!uuid.test(data.object ?? '') || !uuid.test(data.intent ?? '')) throw new RequestError(400)
+        const claim = await userApi.rpc('claim_safety_orphan', {p_object:data.object,p_intent:data.intent})
+        if (claim.error || !claim.data) throw new RequestError(403)
+        const {bucket,name,exists} = claim.data
+        if (!['report-photo-evidence','safety-case-attachments'].includes(bucket)) throw new RequestError(503)
+        if (exists) {
+          // A request failure can still mean Storage committed the delete.
+          try { await server.storage.from(bucket).remove([name]) } catch { /* Verify independently below. */ }
+        }
+        const finished = await server.rpc('finish_safety_orphan', {p_intent:data.intent})
+        if (finished.error || finished.data !== true) throw new RequestError(503)
+        return result({removed:true})
+      }
+
+      const authorizeDocument=async operation=>{
+        if(!uuid.test(data.intent??''))throw new RequestError(403)
+        const access=await userApi.rpc('consume_verification_step_up',{
+          p_intent:data.intent,p_operation:operation,p_document:documentId,p_request:requestId,
+        })
+        if(access.error||access.data!==true)throw new RequestError(403)
+      }
+
       if (action === 'view') {
+        await authorizeDocument('verification.view')
         const { path } = requireData(await call('authorize_sign', { reason:'case_review' }))
         const image = await storage.download(path)
+        if(!image.error){
+          const check=await userApi.rpc('check_verification_view',{p_document:documentId,p_request:requestId})
+          if(check.error||check.data!==true)throw new RequestError(403)
+        }
         await workspace('read_result', { outcome:image.error ? 'failed' : 'success' })
         if(image.error) throw new RequestError(503)
         return new Response(image.data,{headers:{
           'Content-Type':image.data.type, 'Cache-Control':'private, no-store',
           'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff',
         }})
+      }
+      if (workspaceOnly && ['assign','unassign','decision'].includes(action)) {
+        const {intent,...payload} = data
+        if (!requestId || !uuid.test(intent ?? '')) throw new RequestError(403)
+        const reply = await userApi.rpc('execute_verification_mutation',{
+          p_action:action,p_request:requestId,p_payload:payload,p_intent:intent,
+        })
+        if (reply.error || reply.data === null) throw new RequestError(403)
+        return result(reply.data)
       }
       if (workspaceActions.has(action)) return result(await workspace(action, data))
       if (action === 'sign') {
@@ -172,8 +307,9 @@ export function createVerificationHandler({
         return result({ url: signed.data.signedUrl, expiresIn: signedSeconds })
       }
       if (action === 'delete') {
+        if(workspaceOnly)await authorizeDocument('verification.delete')
         const { path } = requireData(await call('delete', data))
-        await storage.remove([path])
+        if((await storage.remove([path])).error)throw new RequestError(503)
         requireData(await call('delete_result', data))
         return result({})
       }

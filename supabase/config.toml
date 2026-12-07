@@ -62,3 +62,7 @@ enabled = false
 client_id = "env(SERENESS_APPLE_SERVICES_ID)"
 secret = "env(SERENESS_APPLE_CLIENT_SECRET)"
 skip_nonce_check = false
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true

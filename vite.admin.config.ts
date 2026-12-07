@@ -9,7 +9,10 @@ export default defineConfig(({ command }):UserConfig=>{
   resolve: { preserveSymlinks: true },
   define: {'import.meta.env.VITE_LOCAL_VERIFICATION_KEY':JSON.stringify(command==='serve'?publicKey:'')},
   server: { host: '127.0.0.1', fs: { strict: true },
-    proxy: process.env.SERENESS_VERIFICATION_PROXY==='true' ? {'/api/verification':'http://127.0.0.1:5184'} : undefined,
+    proxy: {
+      ...(process.env.SERENESS_VERIFICATION_PROXY==='true' ? {'/api/verification':'http://127.0.0.1:5184'} : {}),
+      ...(process.env.SERENESS_PROFILE_PHOTO_PROXY==='true' ? {'/api/profile-photos':'http://127.0.0.1:5183'} : {}),
+    },
   },
   build: { outDir: '../dist-admin', emptyOutDir: true },
   }
