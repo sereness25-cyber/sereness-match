@@ -1,3 +1,4 @@
+import {buildDefinitionReview,checkDefinitionReviewFailures} from './admin-inventory-definition-review.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
@@ -1316,6 +1317,10 @@ if(process.env.LOCAL_DB_URL){
   assert.throws(()=>storageServerCaseIndex(invalidStorage,inventory),/unknown HTTP route/)
   const repeatedCatalog=query(catalogSql)
   assert.deepEqual({...generate(inventory,repeatedCatalog),...dataRoutes(repeatedCatalog,exposedSchemas)},liveMatrix,'live case generation is reproducible')
-  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:{...liveMatrix,storageServerCases,storageEvidence,acceptance,adapters,candidateReview},reconciliation}))writeFileSync(result+name+'.json',json(data))
+  const finalMatrix={...liveMatrix,storageServerCases,storageEvidence,acceptance,adapters,candidateReview}
+  const definitionBaseline=JSON.parse(read('supabase/tests/admin-inventory-definition-baseline.json'))
+  checkDefinitionReviewFailures(definitionBaseline,finalMatrix,catalog,inventory,adapters,read)
+  const definitionReview=buildDefinitionReview(definitionBaseline,finalMatrix,catalog,inventory,adapters,read)
+  for(const [name,data] of Object.entries({inventory,catalog,exposedSchemas,matrix:finalMatrix,reconciliation,definitionReview}))writeFileSync(result+name+'.json',json(data))
 }
 console.log('A1-01 inventory: stable source snapshot and '+matrix.totals.candidateCases+' case candidates')
