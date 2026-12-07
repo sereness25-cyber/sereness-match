@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const stages=['A1-①-b','A1-①-c','A1-①-d','A1-①-e']
@@ -113,6 +114,142 @@ function directStorageApplicability(definition,route,catalog) {
 }
 
 
+
+const recoveryBlockingStates=new Set(['identity_pending','reviewed','approved','executing','retry_pending','reenroll'])
+
+function restrictedRpcApplicability(definition,fn) {
+  if(!fn) return null
+  const {id,condition,expected,checks,control}=definition
+  let roles
+  if(id.includes('@service_boundary:')){
+    const role=condition.split(':')[1]
+    assert.ok(['anon','authenticated'].includes(role)&&fn.service_role,'invalid service RPC client scope: '+id)
+    roles=[role]
+  } else if(id.includes('@direct_denial:') && fn.name==='admin_mfa_session_ready_before_recovery'){
+    const mapping={anonymous:'anon',member:'authenticated',administrator:'authenticated',
+      recovering_administrator:'authenticated',insufficient_role:'authenticated'}
+    assert.ok(Object.hasOwn(mapping,condition),'invalid legacy direct caller: '+id)
+    roles=[mapping[condition]]
+    assert.equal(fn.service_role,false,'legacy MFA function service role grant changed: '+id)
+  } else if(id.endsWith('@direct_execute_denied')&&fn.name==='photo_evidence_storage'){
+    roles=['anon','authenticated','service_role']
+  } else return null
+  assert.ok(expected==='deny'&&!control&&checks.length>=2,'invalid restricted RPC expectation: '+id)
+  for(const role of roles) assert.equal(fn[role],false,'restricted RPC execute grant changed: '+id+' '+role)
+  return {state:'direct_rpc_conditions_reviewed',roles,scope:'direct_postgrest_rpc_only',
+    controlBasis:'verify the routine and target fixture independently with the isolated database owner',
+    excludedClaim:'indirect_service_or_wrapper_behavior'}
+}
+
+function rlsReadApplicability(definition,route) {
+  if(!route||route.operation!=='SELECT'||!route.authorization) return null
+  const {id,condition,expected,checks}=definition
+  assert.ok(route.exposed&&route.grants.authenticated&&route.rls,'RLS read catalog changed: '+id)
+  const policies=route.policies.map(policy=>({name:policy.policyname,predicate:policy.qual,mode:policy.permissive}))
+  if(route.classification==='administrator_own_assignment_read'){
+    const restriction=policies.find(policy=>policy.name==='admin_assignment_current_session')
+    const owner=policies.find(policy=>policy.name==='admin_read_own_assignment')
+    assert.ok(restriction?.mode==='RESTRICTIVE'&&restriction.predicate.includes('current_member_session_live()')&&
+      restriction.predicate.includes('admin_mfa_session_ready()')&&owner?.predicate.includes('auth_user_id'),
+      'administrator assignment policy changed: '+id)
+    const conditions=new Set(['authorized_control','another_administrator','no_live_session','old_jwt',
+      'mfa_not_ready','inactive_administrator','recovery_authorization_only',...recoveryBlockingStates])
+    assert.ok(conditions.has(condition),'unknown administrator read condition: '+id)
+    assert.equal(expected,condition==='authorized_control'?'allow':'deny','RLS assignment expectation drift: '+id)
+    assert.ok(condition==='authorized_control'?checks.includes('only_own_active_assignment'):checks.includes('no_restricted_rows'))
+    return {state:'rls_read_conditions_reviewed',role:'authenticated_administrator',condition,policies,
+      prerequisites:['fixture_with_own_and_foreign_assignments','active_assignment_and_current_aal2_control'],
+      expectedTransport:condition==='authorized_control'?'authorized_projection':'no_restricted_rows_or_authorization_error',
+      scope:'administrator_assignment_read_only'}
+  }
+  assert.ok(route.classification.startsWith('member_')&&route.authorization.administratorPrivilege===false,
+    'non-administrator RLS classification changed: '+id)
+  assert.ok(['authorized_control','outside_row_policy','recovery_member_without_admin_privileges'].includes(condition),
+    'unknown member read condition: '+id)
+  assert.equal(expected,condition==='outside_row_policy'?'deny':'allow','member RLS expectation drift: '+id)
+  assert.ok(checks.includes(condition==='outside_row_policy'?'no_restricted_rows':'only_policy_permitted_rows'))
+  return {state:'rls_read_conditions_reviewed',role:'authenticated_member',condition,policies,
+    prerequisites:['eligible_member_with_current_member_session','matching_and_nonmatching_policy_fixtures'],
+    scope:'member_read_only_without_admin_grants'}
+}
+
+
+
+const reportOperationScopes={
+  manage_report_case:{permissions:['reports.assign','reports.status'],operation:'p_action',variants:['assign','status'],
+    fixture:'existing report matching expected version and valid assignment or status transition'},
+  manage_signal_review:{permissions:['safety.signals.assign','safety.signals.review'],operation:'p_action',variants:['assign','review'],
+    fixture:'existing signal matching expected version and valid reviewer or decision'},
+  issue_safety_penalty:{permissions:['safety.penalties.notice','safety.penalties.limit','safety.penalties.suspend','safety.penalties.ban'],
+    operation:'p_kind',variants:['caution','warning','limit','suspend','ban'],
+    fixture:'eligible non-administrator target and valid confirmation, reasons, feature, and expiry for chosen penalty'},
+  revoke_safety_penalty:{permissions:['safety.penalties.revoke'],fixture:'active penalty with confirmation and valid reason'},
+  correct_safety_penalty:{permissions:['safety.penalties.correct'],fixture:'active penalty, matching unused correction intent, and replacement/revocation permissions'},
+  review_safety_appeal:{permissions:['safety.appeals.review'],fixture:'independent reviewer for a valid appeal, revision and permitted transition'},
+  inspect_photo_evidence_recovery:{permissions:['reports.evidence.reconcile'],fixture:'isolated evidence reconciliation fixtures'},
+  list_assigned_safety_attachments:{permissions:['safety.attachments.read'],operation:'p_kind',variants:['inquiry','appeal'],
+    fixture:'ready attachments for a case assigned to the current reviewer'},
+  claim_safety_orphan:{permissions:['safety.storage.recover'],fixture:'eligible unreferenced object and matching unused recovery intent'},
+  begin_safety_orphan_recovery:{permissions:['safety.storage.recover'],fixture:'existing eligible unreferenced object without conflicting recovery'},
+}
+
+function reportGateApplicability(definition,fn,readSource) {
+  if(!fn||!Object.hasOwn(reportOperationScopes,fn.name)) return null
+  const gate=definition.gateSource?.find(item=>item.guard==='recovery_blocks_admin')
+  if(!gate) return null
+  const source=definition.gateSource[0]
+  const spec=reportOperationScopes[fn.name]
+  const body=readSource(source.file).split('\n').slice(source.line-1).join('\n').split(/\n\$\$;/)[0]
+  assert.ok(fn.authenticated&&!fn.anon&&body.includes('member_private.report_operator(')&&
+    spec.permissions.every(permission=>body.includes(permission)),'report permission source or grant changed: '+fn.name)
+  const recovery=readSource(gate.file)
+  assert.ok(recovery.includes('if member_private.recovery_blocks_admin(actor)'),'report recovery authorization gate drift')
+  const normal=definition.condition==='normal'
+  assert.ok(normal||recoveryBlockingStates.has(definition.condition),'report fixture recovery state invalid')
+  assert.equal(definition.expected,normal?'allow':'deny','report gate expectation drift: '+definition.id)
+  assert.ok(normal||definition.checks.includes('sqlstate_42501')&&definition.checks.includes('no_privileged_data'),
+    'report gate missing denial assertions: '+definition.id)
+  return {state:'report_admin_gate_conditions_reviewed',role:'authenticated_administrator',scope:'recovery_gate',
+    permissions:spec.permissions,operation:spec.operation??fn.name,variants:spec.variants??[],
+    prerequisites:['effective_current_admin_session','eligible_admin_matching_operation_permission',spec.fixture,
+      ...(body.includes('require_recent_totp(')?['fresh_totp_proof']:[]),
+      ...(normal?['normal_recovery_state']:['otherwise_authorized_actor_in_blocking_recovery_state'])],
+    preconditionsToReviewSeparately:['each_operation_variant','complete_mutation_side_effects','intent_and_session_boundaries'],
+  }
+}
+
+
+
+const memberMutationScopes={
+  begin_photo_report:'current member eligible to report an approved visible peer photo',
+  prepare_safety_attachment:'owner of the eligible inquiry or appeal with matching attachment reservation',
+  reply_to_safety_appeal:'appeal owner, recent password proof, and pending supplementary response',
+  report_date_invitation:'eligible participant with a valid chat session and report reason',
+  submit_profile_report:'valid member session, reportable profile, operation id and permitted reason code',
+  submit_safety_appeal:'penalty owner with recent password proof and a valid appeal submission',
+  submit_support_inquiry:'current member with valid category, body, subject, and operation id',
+}
+
+function memberMutationApplicability(definition,fn,readSource) {
+  if(!fn||!Object.hasOwn(memberMutationScopes,fn.name)) return null
+  const source=definition.gateSource?.find(item=>item.authScope&&item.objectScope)
+  if(!source) return null
+  const body=readSource(source.file).split('\n').slice(source.line-1).join('\n').split(/\n\$\$;/)[0]
+  assert.ok(fn.authenticated&&!fn.anon&&body.includes(source.authScope)&&body.includes(source.objectScope),
+    'member mutation source or ACL changed: '+definition.id)
+  const normal=definition.condition==='normal'
+  assert.ok(normal||recoveryBlockingStates.has(definition.condition),'member mutation recovery state unknown')
+  assert.ok(definition.expected==='allow'&&definition.checks.includes('no_administrator_privilege_used')&&
+    definition.checks.includes('unrelated_fixture_unchanged'),'member mutation acceptance expectations changed')
+  return {state:'member_mutation_scope_reviewed',role:'authenticated_member',
+    scope:'eligible_member_mutation_without_administrative_privilege',operation:fn.name,
+    prerequisites:[memberMutationScopes[fn.name],normal?'ordinary_member_context':
+      'blocking_administrator_recovery_without_member_session_revocation'],
+    preconditionsToReviewSeparately:['invalid_inputs','expired_or_revoked_member_session','complete_effect_snapshot'],
+  }
+}
+
+
 export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters,readSource){
   const original=index(baseline.definitions,'starting definition')
   assert.equal(original.size,1423,'starting definition count')
@@ -142,8 +279,12 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
     assert.ok(Array.isArray(checks)&&checks.length>0,'definition assertion missing: '+id)
     if(control) assert.equal(current.get(control)?.expected,'allow','definition control invalid: '+id)
     const fn=rpc.get(route)
+    const rpcApplicability=restrictedRpcApplicability(definition,fn)
+    const reportApplicability=reportGateApplicability(definition,fn,readSource)
+    const memberApplicability=memberMutationApplicability(definition,fn,readSource)
     const relation=rest.get(route)
     const restApplicability=directRestApplicability(definition,relation)
+    const rlsApplicability=rlsReadApplicability(definition,relation)
     const object=storage.get(route)
     const storageApplicability=directStorageApplicability(definition,object,catalog)
     const httpRoute=http.get(route)
@@ -165,8 +306,8 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
       id,route,kind,stage,origin:original.has(id)?'starting':'added',candidateIds:candidates.get(id)??[],
       operation:definition.operation??relation?.operation??object?.operation??null,
       condition:condition??definition.boundary??null,expected,control:control??null,
-      source,detail,restApplicability,storageApplicability,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
-      applicability:restApplicability?.state??storageApplicability?.state??(source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing'),
+      source,detail,rpcApplicability,reportApplicability,memberApplicability,rlsApplicability,restApplicability,storageApplicability,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
+      applicability:memberApplicability?.state??reportApplicability?.state??rpcApplicability?.state??rlsApplicability?.state??restApplicability?.state??storageApplicability?.state??(source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing'),
       necessity:'pending',equivalenceGroup:group,
       assertionReview:linkedAssertions?.length?'partial_reference':'unlinked',
       implementation:linkedAssertions?.length?'partial_reference_not_complete':'unconfirmed',
@@ -181,11 +322,31 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
   const byStage=Object.fromEntries(stages.map(stage=>[stage,count(entries.filter(row=>row.stage===stage),'origin')]))
   assert.equal(Object.values(byStage).flatMap(Object.values).reduce((sum,n)=>sum+n,0),current.size,'definition review stage totals')
   const axes=['origin','applicability','necessity','equivalence','assertionReview','implementation','execution','acceptance']
+  const startingPending=entries.filter(item=>item.origin==='starting'&&item.applicability!=='direct_route_conditions_reviewed')
+  const startingIds=startingPending.map(item=>item.id).sort()
+  const startingDigest=createHash('sha256').update(JSON.stringify(startingIds)).digest('hex')
+  assert.equal(startingIds.length,841,'starting applicability cohort size drift')
+  assert.equal(startingDigest,'1f179eb26a3194ca761ddfbbd3848f1c9732dcba512eb6a760361ea37acc7201',
+    'starting applicability cohort IDs drift')
+  const pendingById=startingPending.map(item=>({
+    id:item.id,stage:item.stage,kind:item.kind,operation:item.operation,state:item.applicability,
+    pendingReason:item.applicability==='source_linked_needs_review'?{
+      rpc:'verify_actor_operation_variant_and_session_boundary',
+      http:'verify_pre_service_authorization_and_operation_effects',
+      storage:'verify_server_or_url_boundary',
+      rest:'verify_route_specific_rls_conditions',
+      browser:'verify_fixture_transition_and_visible_state',
+      regression:'verify_required_final_commit_coverage',
+    }[item.kind]:null,
+  }))
+  const startingApplicability={commit:'b0997e11754a98633f90e46c312cdbfd5e018d71',run:47822348136,
+    idSha256:startingDigest,initial:startingIds.length,
+    remaining:pendingById.filter(item=>item.pendingReason!==null).length,entries:pendingById}
   const reviewsByStage=Object.fromEntries(stages.map(stage=>{
     const rows=entries.filter(row=>row.stage===stage)
     return [stage,Object.fromEntries(axes.map(axis=>[axis,count(rows,axis)]))]
   }))
-  return {baseline:{commit:baseline.commit,run:baseline.run,tracked:original.size},entries,exactShapeGroups,byStage,reviewsByStage,
+  return {baseline:{commit:baseline.commit,run:baseline.run,tracked:original.size},entries,exactShapeGroups,byStage,reviewsByStage,startingApplicability,
     totals:Object.fromEntries(axes.map(axis=>[axis,count(entries,axis)]))}
 }
 
