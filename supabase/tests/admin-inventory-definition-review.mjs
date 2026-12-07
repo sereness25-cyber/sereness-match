@@ -20,7 +20,7 @@ const browserReview = {
   stale_view:['const rows=await call','already mounted action is attempted after recovery begins','server reception and UI clearing checked separately'],
   back:["onclick=authenticator",'back navigation after entering recovery','ordinary administration does not resume'],
   revoked:['renderLogin(','revoked session in formerly authorized browser','response and previously rendered data are checked'],
-  restored:["state==='reenroll'",'completed recovery with new session and new MFA','normal administration restored only after both controls'],
+  restored:['value="complete"','completed recovery with new session and new MFA','normal administration restored only after both controls'],
   cache:['releaseEvidence()','previously viewed protected case while entering recovery','DOM and object URL release checked'],
 }
 
@@ -58,6 +58,16 @@ function detailEvidence(id,readSource) {
 }
 
 
+function legacyReadinessSource(route,readSource) {
+  if(route!=='public.admin_mfa_session_ready_before_recovery()') return null
+  const file='supabase/migrations/20261205070000_admin_mfa_recovery.sql'
+  const marker='revoke all on function public.admin_mfa_session_ready_before_recovery()'
+  const contents=readSource(file)
+  const offset=contents.indexOf(marker)
+  assert.ok(offset>=0,'legacy readiness privilege source missing')
+  return [{file,line:contents.slice(0,offset).split('\n').length,marker}]
+}
+
 export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters,readSource){
   const original=index(baseline.definitions,'starting definition')
   assert.equal(original.size,1423,'starting definition count')
@@ -94,11 +104,13 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
       route==='administration-ui'?'browser':route==='final-regression'?'regression':null
     assert.ok(kind,'definition review route unknown: '+id)
     const detail=detailEvidence(id,readSource)
-    const source=detail?.source??gateSource??httpRoute?.locations??
+    const source=detail?.source??gateSource??httpRoute?.locations??legacyReadinessSource(route,readSource)??
       (fn?inventory.functions[fn.schema+'.'+fn.name]:null)??
       (relation?inventory.relations[relation.target]:null)??
       (object?inventory.buckets[object.bucket]:null)??[]
-    const key=JSON.stringify({stage,route,condition,expected,checks,control,attributes})
+    const semanticAttributes=Object.fromEntries(Object.entries(attributes)
+      .filter(([name])=>!['implementation','execution','acceptance'].includes(name)))
+    const key=JSON.stringify({stage,route,condition,expected,checks,control,attributes:semanticAttributes})
     if(!fingerprints.has(key)) fingerprints.set(key,[])
     const group=fingerprints.get(key)
     group.push(id)
@@ -122,7 +134,11 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
   const byStage=Object.fromEntries(stages.map(stage=>[stage,count(entries.filter(row=>row.stage===stage),'origin')]))
   assert.equal(Object.values(byStage).flatMap(Object.values).reduce((sum,n)=>sum+n,0),current.size,'definition review stage totals')
   const axes=['origin','applicability','necessity','equivalence','assertionReview','implementation','execution','acceptance']
-  return {baseline:{commit:baseline.commit,run:baseline.run,tracked:original.size},entries,exactShapeGroups,byStage,
+  const reviewsByStage=Object.fromEntries(stages.map(stage=>{
+    const rows=entries.filter(row=>row.stage===stage)
+    return [stage,Object.fromEntries(axes.map(axis=>[axis,count(rows,axis)]))]
+  }))
+  return {baseline:{commit:baseline.commit,run:baseline.run,tracked:original.size},entries,exactShapeGroups,byStage,reviewsByStage,
     totals:Object.fromEntries(axes.map(axis=>[axis,count(entries,axis)]))}
 }
 
@@ -138,4 +154,10 @@ export function checkDefinitionReviewFailures(baseline,matrix,catalog,inventory,
   assert.throws(()=>test(change({checks:[]})),/definition assertion missing/)
   assert.throws(()=>test(change({control:'missing-control'})),/definition control invalid/)
   assert.throws(()=>test(change({route:'unregistered-route'})),/definition review route unknown/)
+  const fixture={...defs[0],id:'definition-review-equivalence-fixture'}
+  assert.ok(test([...defs,fixture]).exactShapeGroups.some(group=>group.includes(fixture.id)),
+    'identical definition is presented for review')
+  const changedFixture={...fixture,checks:[...fixture.checks,'distinct_business_side_effect']}
+  assert.ok(!test([...defs,changedFixture]).exactShapeGroups.some(group=>group.includes(fixture.id)),
+    'different effects prevent exact-shape grouping')
 }
