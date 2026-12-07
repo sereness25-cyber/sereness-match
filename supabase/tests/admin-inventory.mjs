@@ -702,6 +702,58 @@ function memberMutationDefinitions(matrix,inventory) {
 }
 
 
+
+function splitRpcDefinitions(matrix,inventory) {
+  const specs={
+    admin_mfa_recovery_status:['grant_row.expires_at','member_private.admin_mfa_recovery_status('],
+    submit_report:['if p_message is not null then','c.user_id=actor'],
+    reply_to_support_inquiry:["if p_as_admin then moderator:=member_private.support_operator","request.owner_id is distinct from actor"],
+  }
+  return matrix.cases.flatMap(item=>{
+    const name=item.route?.startsWith('public.')?item.route.slice(7).split('(')[0]:null
+    if(!Object.hasOwn(specs,name)) return []
+    const source=inventory.functions['public.'+name].at(-1)
+    const body=read(source.file).split('\n').slice(source.line-1).join('\n').split(/\n\$\$;/)[0]
+    assert.ok(specs[name].every(marker=>body.includes(marker)),'reviewed RPC split changed: '+name)
+    const recovering=item.state!=='normal'
+    const base={route:item.route,condition:item.state,gateSource:[source]}
+    if(name==='admin_mfa_recovery_status') {
+      const scope=item.state==='reenroll'?'reenroll':'manage_request'
+      return [{
+        ...base,id:item.id,stage:stages.boundary,expected:recovering?'allow':'deny',
+        control:recovering?null:item.route+'@identity_pending',
+        prerequisites:recovering?['live_applicant_session','own_unexpired_recovery_request','matching_unrevoked_recovery_grant',scope,'status_action']:
+          ['live_applicant_session','no_active_recovery_request','status_action'],
+        checks:recovering?['returns_request_state_only','grant_last_used_recorded','ordinary_admin_access_unchanged']:
+          ['sqlstate_42501','no_recovery_state_disclosed','no_grant_update'],
+      }]
+    }
+    if(name==='submit_report') return ['member','message'].map(branch=>({
+      ...base,id:branch==='member'?item.id:item.id+':message',stage:stages.write,expected:'allow',
+      control:recovering?item.route+'@normal'+(branch==='message'?':message':''):null,
+      prerequisites:['eligible_member','live_member_session','valid_report_reason',
+        branch==='message'?'historical_conversation_membership_and_target_sender':'valid_member_target_and_no_message',
+        ...(recovering?['recovery_state_without_member_session_revocation']:[])],
+      checks:branch==='message'?['report_owned_by_caller','message_evidence_linked','unrelated_rows_unchanged']:
+        ['report_owned_by_caller','no_message_evidence_created','unrelated_rows_unchanged'],
+    }))
+    return ['member','administrator'].map(branch=>{
+      const admin=branch==='administrator'
+      const allowed=!admin||!recovering
+      return {
+        ...base,id:admin?item.id+':administrator':item.id,stage:stages.write,expected:allowed?'allow':'deny',
+        control:recovering?item.route+'@normal'+(admin?':administrator':''):null,
+        prerequisites:['live_session','valid_reply_body_and_operation',
+          admin?'p_as_admin_true_assigned_reviewer_with_answer_permission':'p_as_admin_false_inquiry_owner',
+          admin?'inquiry_reviewing':'inquiry_answered',...(recovering?['otherwise_eligible_during_recovery']:[])],
+        checks:allowed?['one_reply_attributed_to_caller',admin?'inquiry_becomes_answered':'inquiry_becomes_reviewing']:
+          ['sqlstate_42501','no_reply_inserted','inquiry_unchanged'],
+      }
+    })
+  })
+}
+
+
 function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence,adapters) {
   const evidence=new Map(storageEvidence.entries.map(entry=>[entry.id,entry]))
   const storage=matrix.storage.flatMap(route=>[...route.requiredCases,...route.signedUrlBoundary]
@@ -753,6 +805,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   })
 
 
+  const splitRpc=splitRpcDefinitions(matrix,inventory)
   const delegatedRpc=delegatedRpcDefinitions(matrix,inventory)
   const memberMutations=memberMutationDefinitions(matrix,inventory)
   const memberReads=memberReadDefinitions(matrix,inventory)
@@ -781,8 +834,8 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     condition:'final_commit_isolated_ci',expected:'regression_pass',checks:[check]}))
 
   const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
-    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),...memberReads.map(item=>item.route),...delegatedRpc.map(item=>item.route),...memberMutations.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
-  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc,...memberReads,...delegatedRpc,...memberMutations].map(item=>{
+    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),...memberReads.map(item=>item.route),...delegatedRpc.map(item=>item.route),...memberMutations.map(item=>item.route),...splitRpc.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc,...memberReads,...delegatedRpc,...memberMutations,...splitRpc].map(item=>{
     const linked=evidence.get(item.id)?.assertions??item.historicalEvidence??[]
     return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
       execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
@@ -810,7 +863,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
     finalizedRequiredTotal:null,
     defined:definitions.length,
     storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,legacyWrapper:legacyWrapper.length,
-    memberMutations:memberMutations.length,delegatedRpc:delegatedRpc.length,memberReads:memberReads.length,reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
+    splitRpc:splitRpc.length,memberMutations:memberMutations.length,delegatedRpc:delegatedRpc.length,memberReads:memberReads.length,reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
     partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
     withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
     unassessed:definitions.length,
