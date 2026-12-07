@@ -307,6 +307,94 @@ function verificationServiceApplicability(definition,fn,readSource) {
 }
 
 
+
+const delegatedAdminScopes={
+  answer_support_inquiry:['support.inquiries.answer','own or unassigned eligible inquiry with valid answer','answer_and_assignment'],
+  close_support_inquiry:['support.inquiries.answer','answered inquiry assigned to actor','inquiry_close'],
+  read_support_inquiry:['support.inquiries.answer','own assigned or unassigned inquiry','read_only'],
+  begin_verification_step_up:['verification.document.read or verification.document.delete','eligible document and matching requested operation','new_intent'],
+  consume_verification_step_up:['verification.document.read or verification.document.delete','bound unused intent and fresh TOTP','intent_consumption'],
+  check_verification_view:['verification.document.read','eligible matching assigned request/document and fresh TOTP','read_only'],
+  begin_verification_mutation:['verification.assign, verification.resubmit or verification.decide','eligible request and operation payload','new_payload_bound_intent'],
+  execute_verification_mutation:['verification.assign, verification.resubmit or verification.decide','eligible request, matching payload digest and bound unused intent','review_mutation_with_audit'],
+  begin_attachment_read:['safety.attachments.read','ready attachment on assigned inquiry or appeal','new_intent'],
+  authorize_attachment_read:['safety.attachments.read','assigned ready attachment with bound unused intent and fresh TOTP','intent_consumption'],
+  complete_attachment_read:['safety.attachments.read','assigned ready attachment with already used matching intent and fresh TOTP','read_only'],
+  read_report_evidence:['reports.evidence.read','assigned report with unexpired evidence, valid reason and fresh TOTP','evidence_read_audit'],
+  authorize_photo_evidence:['reports.evidence.read','assigned report with ready photo evidence, valid reason and fresh TOTP','evidence_read_audit'],
+}
+
+const memberReadScopes={
+  get_my_report_history:'caller report history',
+  get_my_support_inquiries:'caller inquiry and reply projection',
+  get_my_safety_notices:'caller non-revoked member-visible notices',
+  list_my_safety_attachments:'caller eligible inquiry or appeal and ready attachments',
+  read_my_safety_attachment:'caller ready attachment and verified case ownership',
+  member_verification_badges:'target visible through member profile access rule',
+}
+
+function scopedReadOrDelegate(definition,fn,readSource) {
+  if(!fn) return null
+  const delegated=Object.hasOwn(delegatedAdminScopes,fn.name)?delegatedAdminScopes[fn.name]:null
+  const member=Object.hasOwn(memberReadScopes,fn.name)?memberReadScopes[fn.name]:null
+  if(!delegated&&!member) return null
+  const source=definition.gateSource?.[0]
+  if(!source) return null
+  const body=readSource(source.file).split('\n').slice(source.line-1).join('\n').split(/\n\$\$;/)[0]
+  if(delegated) assert.ok(source.gate&&body.includes(source.gate),'delegated RPC authorization marker changed')
+  else assert.ok(definition.checks.includes('no_administrator_projection')&&definition.checks.includes('no_business_mutation'),
+    'member read projection checks missing')
+  assert.ok(fn.authenticated&&!fn.anon,'audited RPC role grant changed: '+definition.id)
+  const normal=definition.condition==='normal'
+  assert.ok(normal||recoveryBlockingStates.has(definition.condition),'audited RPC recovery state unknown')
+  assert.equal(definition.expected,normal||member?'allow':'deny','audited RPC expectation changed: '+definition.id)
+  const [permission,fixture,effect]=delegated??[null,member,'read_only']
+  return {state:delegated?'delegated_admin_scope_reviewed':'member_projection_scope_reviewed',
+    role:delegated?'authenticated_administrator':'authenticated_member',operation:fn.name,
+    permission,prerequisites:[fixture,'live_eligible_actor_session',
+      ...(normal?[]:[delegated?'otherwise_authorized_admin_in_blocking_recovery':'recovery_without_revoking_member_session'])],
+    expectedEffect:definition.expected==='allow'?effect:'no_protected_projection_or_unauthorized_mutation',
+    preconditionsToReviewSeparately:delegated?['counterpart_authorization_variant','exact_side_effect_snapshot','lease_and_session_timing']:[]}
+}
+
+
+
+const verificationHttpGateScopes={
+  queue:['verification.list','eligible admin with valid queue filters','queue_projection'],
+  reviewers:['verification.assign','eligible administrator and reviewer fixture','reviewer_projection'],
+  detail:['verification.document.read','eligible submitted request within administrator scope','request_projection'],
+  decision:['verification.decide or verification.resubmit','assigned request, valid transition and operation-bound intent','decision_and_audit'],
+  unassign:['verification.assign','assigned request and operation-bound intent','assignment_and_audit'],
+  list:['verification.list','submitted verification fixtures','request_list'],
+  assign:['verification.assign','eligible administrator and assignable request','assignment_and_audit'],
+  decide:['verification.decide','assigned submitted request and valid decision','decision_and_audit'],
+  resubmit:['verification.resubmit','assigned submitted request and valid reason','resubmission_and_audit'],
+  audit:['verification.audit.read','verification audit rows and matching request filter','audit_projection'],
+}
+
+function commonVerificationHttpApplicability(definition,route,readSource) {
+  if(route?.boundary!=='common_administrator_gate'||
+    !(definition.id.endsWith('@authorized_fixture')||definition.id.includes('@recovery:'))) return null
+  const action=route.path.split('/').at(-1)
+  const scope=verificationHttpGateScopes[action]
+  assert.ok(scope,'HTTP gate has no reviewed action scope: '+definition.id)
+  const file='server/verification.mjs'
+  const source=readSource(file)
+  assert.ok(source.includes("rpc('current_member_session_live')")&&source.includes("rpc('admin_mfa_session_ready')"),
+    'HTTP common authorization RPCs changed')
+  const normal=definition.condition==='authorized_fixture'
+  assert.ok(normal||recoveryBlockingStates.has(definition.condition),'HTTP gate recovery state unknown')
+  assert.equal(definition.expected,normal?'allow':'deny','HTTP gate expectation changed')
+  const [permission,fixture,effect]=scope
+  return {state:'http_common_gate_scope_reviewed',scope:'administrator_http_recovery_gate',role:'authenticated_administrator',
+    operation:action,permission,fixture:route.mode==='review'&&action==='assign'?fixture+' and matching operation intent':fixture,
+    prerequisites:['valid_request_body','live_session_and_valid_mfa_control','same_target_and_input',
+      normal?'ordinary_administration_context':'otherwise_eligible_actor_in_blocking_recovery'],
+    expectedEffect:normal?effect:'no_privileged_result_or_privileged_side_effect',
+    preconditionsToReviewSeparately:['operation_validation_variants','side_effect_assertion_values','exact_expiry_edges']}
+}
+
+
 export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters,readSource){
   const original=index(baseline.definitions,'starting definition')
   assert.equal(original.size,1423,'starting definition count')
@@ -340,12 +428,14 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
     const reportApplicability=reportGateApplicability(definition,fn,readSource)
     const memberApplicability=memberMutationApplicability(definition,fn,readSource)
     const serviceApplicability=verificationServiceApplicability(definition,fn,readSource)
+    const delegatedApplicability=scopedReadOrDelegate(definition,fn,readSource)
     const relation=rest.get(route)
     const restApplicability=directRestApplicability(definition,relation)
     const rlsApplicability=rlsReadApplicability(definition,relation)
     const object=storage.get(route)
     const storageApplicability=directStorageApplicability(definition,object,catalog)
     const httpRoute=http.get(route)
+    const httpApplicability=commonVerificationHttpApplicability(definition,httpRoute,readSource)
     const kind=fn?'rpc':relation?'rest':object?'storage':httpRoute?'http':
       route==='administration-ui'?'browser':route==='final-regression'?'regression':null
     assert.ok(kind,'definition review route unknown: '+id)
@@ -364,8 +454,8 @@ export function buildDefinitionReview(baseline,matrix,catalog,inventory,adapters
       id,route,kind,stage,origin:original.has(id)?'starting':'added',candidateIds:candidates.get(id)??[],
       operation:definition.operation??relation?.operation??object?.operation??null,
       condition:condition??definition.boundary??null,expected,control:control??null,
-      source,detail,rpcApplicability,reportApplicability,memberApplicability,serviceApplicability,rlsApplicability,restApplicability,storageApplicability,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
-      applicability:serviceApplicability?.state??memberApplicability?.state??reportApplicability?.state??rpcApplicability?.state??rlsApplicability?.state??restApplicability?.state??storageApplicability?.state??(source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing'),
+      source,detail,rpcApplicability,reportApplicability,memberApplicability,serviceApplicability,delegatedApplicability,httpApplicability,rlsApplicability,restApplicability,storageApplicability,historicalEvidence:historicalEvidence??[],catalogRef:fn?route:relation?relation.target:object?object.bucket:null,
+      applicability:httpApplicability?.state??delegatedApplicability?.state??serviceApplicability?.state??memberApplicability?.state??reportApplicability?.state??rpcApplicability?.state??rlsApplicability?.state??restApplicability?.state??storageApplicability?.state??(source.some(item=>item.line>0)?'source_linked_needs_review':'source_link_missing'),
       necessity:'pending',equivalenceGroup:group,
       assertionReview:linkedAssertions?.length?'partial_reference':'unlinked',
       implementation:linkedAssertions?.length?'partial_reference_not_complete':'unconfirmed',
@@ -435,6 +525,14 @@ export function checkDefinitionReviewFailures(baseline,matrix,catalog,inventory,
   assert.ok(reportCase,'report gate fixture missing')
   assert.throws(()=>test(defs.map(item=>item===reportCase?{...item,expected:'allow'}:item)),
     /report gate expectation drift/)
+  const httpCase=defs.find(item=>item.id==='review:POST:/api/verification/queue@recovery:approved')
+  assert.ok(httpCase,'HTTP recovery gate fixture missing')
+  assert.throws(()=>test(defs.map(item=>item===httpCase?{...item,expected:'allow'}:item)),
+    /HTTP gate expectation changed/)
+  const memberCase=defs.find(item=>item.route.startsWith('public.get_my_report_history(')&&item.condition==='approved')
+  assert.ok(memberCase,'member projection recovery fixture missing')
+  assert.throws(()=>test(defs.map(item=>item===memberCase?{...item,expected:'deny'}:item)),
+    /audited RPC expectation changed/)
   const fixture={...defs[0],id:'definition-review-equivalence-fixture'}
   assert.ok(test([...defs,fixture]).exactShapeGroups.some(group=>group.includes(fixture.id)),
     'identical definition is presented for review')
