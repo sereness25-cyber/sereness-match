@@ -754,6 +754,57 @@ function splitRpcDefinitions(matrix,inventory) {
 }
 
 
+
+const reviewedHttpBranches={
+  'legacy:POST:/api/verification/delete':['verification',"if (action === 'delete')",['document_record','document_object']],
+  'legacy:POST:/api/verification/sign':['verification',"if (action === 'sign')",['signed_url']],
+  'photo:POST:/api/profile-photos?evidence-read':['profile-photos',"route.searchParams.has('evidence-read')",['evidence_bytes']],
+  'review:POST:/api/verification/attachment-read':['verification',"'authorize_attachment_read':'read_my_safety_attachment'",['attachment_bytes','read_intent']],
+  'review:POST:/api/verification/delete':['verification',"authorizeDocument('verification.delete')",['document_record','document_object','delete_intent']],
+  'review:POST:/api/verification/mfa-recovery-execute':['verification',"if (action === 'mfa-recovery-execute')",['subject_factor','subject_sessions','execution_intent','recovery_state']],
+  'review:POST:/api/verification/mfa-remove':['verification',"if (action === 'mfa-remove')",['actor_factor','actor_sessions','removal_intent']],
+  'review:POST:/api/verification/orphan-recover':['verification',"if (action === 'orphan-recover')",['orphan_object','orphan_claim','recovery_intent']],
+  'review:POST:/api/verification/view':['verification',"if (action === 'view')",['document_bytes','read_intent']],
+}
+
+function httpBranchDefinitions(matrix,server) {
+  const cases=[]
+  const links=new Map()
+  for(const item of matrix.cases){
+    if(!Object.hasOwn(reviewedHttpBranches,item.route)) continue
+    const [handler,marker,effects]=reviewedHttpBranches[item.route]
+    const file='server/'+handler+'.mjs'
+    const contents=read(file)
+    const offset=contents.indexOf(marker)
+    assert.ok(offset>=0,'reviewed HTTP branch disappeared: '+item.route)
+    const normal=item.state==='normal'
+    const candidates=server.filter(entry=>entry.route===item.route&&entry.expected==='allow' &&
+      !entry.id.includes('@member_')&&!entry.id.includes('@duplicate_'))
+    const ownControl=item.route+'@state-control'
+    const control=candidates[0]?.id??ownControl
+    const executor=item.route.endsWith('/mfa-recovery-execute')
+    const prerequisites=['valid_http_input','current_auth_session','operation_specific_scope_and_permission',
+      executor?'isolated_mode_enabled_and_distinct_eligible_executor_for_approved_subject':'eligible_actor_and_target_record',
+      ...(item.route.endsWith('/attachment-read')?['administrator_intent_branch']:[])]
+    if(normal&&candidates.length){
+      links.set(item.id,control)
+      continue
+    }
+    const id=normal?ownControl:item.id
+    cases.push({id,route:item.route,condition:item.state,
+      stage:item.state==='normal'&&effects.some(effect=>effect.endsWith('_object')||effect.endsWith('_factor'))
+        ?stages.write:stages.boundary,expected:normal?'allow':'deny',control:normal?null:control,
+      prerequisites:[...prerequisites,...(normal?[]:['otherwise_authorized_actor_in_blocking_recovery_state'])],
+      checks:normal?effects.map(effect=>'authorized_'+effect):
+        ['no_protected_response',...effects.map(effect=>effect.endsWith('_bytes')||effect==='signed_url'?'no_'+effect:'unchanged_'+effect)],
+      gateSource:[{file,line:contents.slice(0,offset).split('\n').length,marker}],
+    })
+    links.set(item.id,id)
+  }
+  return {cases,links}
+}
+
+
 function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence,adapters) {
   const evidence=new Map(storageEvidence.entries.map(entry=>[entry.id,entry]))
   const storage=matrix.storage.flatMap(route=>[...route.requiredCases,...route.signedUrlBoundary]
@@ -761,6 +812,7 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   const server=storageServerCases.map(({definition,assertions})=>({
     ...definition,route:definition.id.split('@')[0],checks:assertions,
   }))
+  const httpBranches=httpBranchDefinitions(matrix,server)
   const rest=restAcceptanceCases(matrix.rest)
   const storageHttp=new Set(server.map(item=>item.route))
   const http=adapters.http.filter(route=>route.boundary==='common_administrator_gate'&&!storageHttp.has(route.id))
@@ -833,9 +885,23 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   ].map(([scenario,check])=>({id:'regression:'+scenario,route:'final-regression',stage:stages.regression,
     condition:'final_commit_isolated_ci',expected:'regression_pass',checks:[check]}))
 
+  const retiredPhotoCandidates=matrix.cases.filter(item=>item.route?.startsWith('public.photo_evidence_storage('))
+  const retiredPhotoRoute=retiredPhotoCandidates[0]?.route
+  const retiredPhotoCase=retiredPhotoRoute ? {
+    id:retiredPhotoRoute+'@direct_execute_denied',route:retiredPhotoRoute,stage:stages.boundary,
+    condition:'no_execute_grant_for_client_or_service_roles',expected:'deny',
+    checks:['anon_execute_denied','authenticated_execute_denied','service_execute_denied','no_evidence_mutation'],
+    source:'supabase/migrations/20261204290000_photo_evidence_recovery.sql',
+  } : null
+  if(retiredPhotoCase){
+    assert.equal(new Set(retiredPhotoCandidates.map(item=>item.route)).size,1,'retired photo function overload needs review')
+    const migration=read(retiredPhotoCase.source)
+    assert.ok(migration.includes('revoke all on function public.photo_evidence_storage(')&&!inventory.rpcCalls.photo_evidence_storage&&
+      !inventory.serviceCalls.photo_evidence_storage,'retired photo evidence route needs review')
+  }
   const routeIds=new Set([...matrix.rest.map(item=>item.id),...matrix.storage.map(item=>item.id),
-    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),...memberReads.map(item=>item.route),...delegatedRpc.map(item=>item.route),...memberMutations.map(item=>item.route),...splitRpc.map(item=>item.route),legacyMfa.route,legacyMfa.caller,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
-  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc,...memberReads,...delegatedRpc,...memberMutations,...splitRpc].map(item=>{
+    ...Object.keys(inventory.http),...verifiedRpcCases.map(item=>item.route),...reportRpc.map(item=>item.route),...memberReads.map(item=>item.route),...delegatedRpc.map(item=>item.route),...memberMutations.map(item=>item.route),...splitRpc.map(item=>item.route),legacyMfa.route,legacyMfa.caller,retiredPhotoRoute,...serviceDirectDenials.map(item=>item.route),'final-regression','administration-ui'])
+  const definitions=[...storage,...server,...rest,...http,...legacyDirect,...browser,...verifiedRpcCases,...legacyWrapper,...serviceDirectDenials,...finalRegression,...reportRpc,...memberReads,...delegatedRpc,...memberMutations,...splitRpc,...httpBranches.cases,...(retiredPhotoCase?[retiredPhotoCase]:[])].map(item=>{
     const linked=evidence.get(item.id)?.assertions??item.historicalEvidence??[]
     return {...item,linkedAssertions:linked,implementation:linked.length?'partial':'unimplemented_or_unlinked',
       execution:linked.length?'case_level_evidence_missing':'no_case_execution_record',
@@ -853,17 +919,18 @@ function inventoryAcceptance(matrix,inventory,storageServerCases,storageEvidence
   ]))
   assert.equal(Object.values(byStage).reduce((sum,count)=>sum+count,0),definitions.length,'acceptance stage totals')
   const candidateDecisions=matrix.cases.map(item=>{
-    const mapped=ids.get(item.id)??ids.get(item.route+(item.state==='normal'?'@authorized_fixture':'@recovery:'+item.state))
+    const mapped=ids.get(item.id)??ids.get(httpBranches.links.get(item.id))??ids.get(item.route+(item.state==='normal'?'@authorized_fixture':'@recovery:'+item.state))
     const wrapper=[legacyMfa.route,legacyMfa.caller].includes(item.route)?ids.get(legacyMfa.caller+'@recovery-wrapper:'+item.state):null
-    return {id:item.id,definedCase:mapped?.id??wrapper?.id??null,
-      classification:mapped?'defined':wrapper?'legacy_wrapper_coverage':'route_specific_review_required'}
+    const retiredPhoto=item.route===retiredPhotoRoute?retiredPhotoCase:null
+    return {id:item.id,definedCase:mapped?.id??wrapper?.id??retiredPhoto?.id??null,
+      classification:mapped?'defined':wrapper?'legacy_wrapper_coverage':retiredPhoto?'same_acl_across_recovery_states':'route_specific_review_required'}
   })
   const pendingCandidateClassification=candidateDecisions.filter(item=>!item.definedCase).length
   return {definitions,byStage,candidateDecisions,coverage:{
     finalizedRequiredTotal:null,
     defined:definitions.length,
     storageDirectAndLegacy:storage.length,storageServer:server.length,rest:rest.length,httpCommonGate:http.length,legacyDirect:legacyDirect.length,browser:browser.length,rpc:verifiedRpcCases.length,legacyWrapper:legacyWrapper.length,
-    splitRpc:splitRpc.length,memberMutations:memberMutations.length,delegatedRpc:delegatedRpc.length,memberReads:memberReads.length,reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
+    httpBranches:httpBranches.cases.length,splitRpc:splitRpc.length,memberMutations:memberMutations.length,delegatedRpc:delegatedRpc.length,memberReads:memberReads.length,reportRpc:reportRpc.length,serviceDirect:serviceDirectDenials.length,finalRegression:finalRegression.length,
     partialAssertions:definitions.filter(item=>item.implementation==='partial').length,
     withoutLinkedAssertions:definitions.filter(item=>item.implementation==='unimplemented_or_unlinked').length,
     unassessed:definitions.length,
@@ -880,6 +947,12 @@ function candidateReviewLedger(matrix,inventory,adapters,catalog,reconciliation,
   const http=new Map(adapters.http.map(item=>[item.id,item]))
   const serviceIds=new Set(adapters.service.flatMap(item=>item.signatures.map(signature=>signature.id)))
   const added=new Map(reconciliation.liveOnly.map(item=>[item.id,item]))
+  for(const item of acceptance.candidateDecisions.filter(entry=>entry.classification==='same_acl_across_recovery_states')){
+    const candidate=matrix.cases.find(test=>test.id===item.id)
+    const rpc=functions.get(candidate.route)
+    assert.ok(rpc && !rpc.anon && !rpc.authenticated && !rpc.service_role,
+      'retired photo evidence execute grants changed')
+  }
   const work=matrix.cases.filter(item=>!decisions.get(item.id)?.definedCase).map(item=>{
     const route=http.get(item.route)
     const rpc=functions.get(item.route)
